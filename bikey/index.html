@@ -269,7 +269,8 @@ const stageWrap = document.getElementById("stage-wrap");
 const safeProbe = document.getElementById("safe-probe");
 
 function resizeCanvas() {
-  const dpr = window.devicePixelRatio || 1;
+  // 高DPI: 実ピクセル数は最大2倍まで(3倍端末で描画負荷が跳ねるのを防ぐ)。論理座標は変えない
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const rect = stageWrap.getBoundingClientRect();
   const rw = Math.max(1, rect.width), rh = Math.max(1, rect.height);
   const aspect = rw / rh;
@@ -446,6 +447,452 @@ const AudioFX = {
 };
 
 //=================================================================
+// Art: 背景の事前描画(オフスクリーン)。論理解像度・日数が変わったときだけ作り直す
+//=================================================================
+const TAU = Math.PI * 2;
+
+// 決定論的な乱数(背景の装飾の配置を毎回同じにするため。描画専用)
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function rrectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// HUDの半透明の札(空の上でも読めるように)
+function hudPanel(ctx, x, y, w, h) {
+  rrectPath(ctx, x, y, w, h, 10);
+  ctx.fillStyle = "rgba(255,251,242,0.6)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(142,53,20,0.22)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+const Art = {
+  key: "",
+  sx: 1,            // 論理1px あたりの実ピクセル数(横)
+  sy: 1,            // 同(縦)
+  warm: 0,
+  sky: null,
+  clouds: [],       // 大きさ3種
+  far: null,
+  mid: null,
+  houses: null,
+  poles: null,
+
+  // 2色の補間(描画専用)
+  mix(a, b, t) {
+    const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+    const ch = (s) => Math.round(((pa >> s) & 255) * (1 - t) + ((pb >> s) & 255) * t);
+    return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+  },
+
+  // 論理座標 [x0, x0+w] x [y0, y0+h] を覆うオフスクリーン。res で解像度倍率を下げられる
+  layer(x0, y0, w, h, draw, res) {
+    const k = res == null ? 1 : res;
+    const c = document.createElement("canvas");
+    const pw = Math.max(1, Math.ceil(w * this.sx * k));
+    const ph = Math.max(1, Math.ceil(h * this.sy * k));
+    c.width = pw;
+    c.height = ph;
+    const g = c.getContext("2d");
+    const ax = pw / w, ay = ph / h;
+    g.setTransform(ax, 0, 0, ay, -x0 * ax, -y0 * ay);
+    draw(g);
+    return { c, x0, y0, w, h };
+  },
+
+  // レイヤーを論理座標 (ox, oy) を原点として描く。extra は隣のタイルとの継ぎ目を埋める重なり(論理px)
+  blit(ctx, L, ox, oy, extra) {
+    ctx.drawImage(L.c, ox + L.x0, oy + L.y0, L.w + (extra || 0), L.h);
+  },
+
+  ensure(day) {
+    const VW = CONFIG.VW, VH = CONFIG.VH;
+    // 日数で少しずつ夕方寄り(1日目は純粋な朝、上限あり)
+    const warm = Math.min(6, Math.max(0, day - 1));
+    const key = [cv.width, cv.height, VW, warm].join("|");
+    if (key === this.key) return;
+    this.key = key;
+    this.warm = warm;
+    this.sx = cv.width / VW;
+    this.sy = cv.height / VH;
+    this.buildSky(VW, VH);
+    this.buildClouds();
+    this.buildFar();
+    this.buildMid();
+    this.buildHouses();
+    this.buildPoles();
+  },
+
+  buildSky(VW, VH) {
+    const HZ = CONFIG.ROAD_Y, w = VW + 24, h = VH + 24, t = this.warm;
+    // 朝の空: 上は澄んだ青、地平は淡い金色。日が進むほど少しずつ黄味が増す
+    const top = this.mix("#8db8d8", "#a9bcc4", t * 0.05);
+    const mid = this.mix("#cfe1e6", "#e6e0c6", t * 0.05);
+    const pale = this.mix("#f2e8c9", "#f4dca0", t * 0.06);
+    const hor = this.mix("#f8e3ae", "#f5c86a", t * 0.07);
+    this.sky = this.layer(-12, -12, w, h, (g) => {
+      const grd = g.createLinearGradient(0, 0, 0, HZ);
+      grd.addColorStop(0, top);
+      grd.addColorStop(0.5, mid);
+      grd.addColorStop(0.86, pale);
+      grd.addColorStop(1, hor);
+      g.fillStyle = grd;
+      g.fillRect(-12, -12, w, HZ + 12);
+      g.fillStyle = hor;
+      g.fillRect(-12, HZ, w, h - HZ + 12);
+      // 太陽: 柔らかいグロー。論理座標は縦横の倍率が違うので、x方向を補正して丸く見せる
+      const ar = this.sy / this.sx;
+      g.save();
+      g.translate(VW * 0.74, 100);
+      g.scale(ar, 1);
+      const glow = g.createRadialGradient(0, 0, 0, 0, 0, 130);
+      glow.addColorStop(0, "rgba(255,246,220,0.95)");
+      glow.addColorStop(0.2, "rgba(255,238,196,0.6)");
+      glow.addColorStop(0.5, "rgba(250,224,164,0.18)");
+      glow.addColorStop(1, "rgba(250,224,164,0)");
+      g.fillStyle = glow;
+      g.beginPath(); g.arc(0, 0, 130, 0, TAU); g.fill();
+      const core = g.createRadialGradient(0, 0, 0, 0, 0, 24);
+      core.addColorStop(0, "#fffdf4");
+      core.addColorStop(0.75, "#fff1c8");
+      core.addColorStop(1, "#fbe0a0");
+      g.fillStyle = core;
+      g.beginPath(); g.arc(0, 0, 24, 0, TAU); g.fill();
+      g.restore();
+    }, 0.75);
+  },
+
+  buildClouds() {
+    // 大きさ3種(小・中・大)。位置は World が毎フレーム動かす
+    this.clouds = [0.75, 1.05, 1.4].map((s) => {
+      const w = 110 * s, h = 46 * s;
+      const blob = (g, ox, oy, rx, ry, col) => {
+        g.fillStyle = col;
+        g.beginPath();
+        g.ellipse(ox * s, oy * s, rx * s, ry * s, 0, 0, TAU);
+        g.fill();
+      };
+      return this.layer(-w / 2, -h / 2, w, h, (g) => {
+        blob(g, 0, 7, 36, 9, "rgba(214,200,176,0.42)");
+        blob(g, -22, 3, 18, 11, "rgba(255,255,255,0.84)");
+        blob(g, 0, -1, 28, 14, "rgba(255,255,255,0.84)");
+        blob(g, 22, 4, 20, 11, "rgba(255,255,255,0.84)");
+        blob(g, -8, -8, 16, 10, "rgba(255,255,255,0.96)");
+        blob(g, 12, -7, 14, 9, "rgba(255,255,255,0.96)");
+      }, 1);
+    });
+  },
+
+  // 遠景: 青みの山並み(基準線から上へ)
+  buildFar() {
+    const HZ = CONFIG.ROAD_Y, P = 640, H = 260, yTop = HZ - H;
+    const back = [[160, 120, 130], [470, 112, 118]];                 // [中心x, 高さ, 半幅]
+    const front = [[70, 186, 150], [250, 128, 118], [384, 236, 178], [560, 150, 128]];
+    const peak = (g, cx, h, hw) => {
+      g.beginPath();
+      g.moveTo(cx - hw, HZ);
+      g.lineTo(cx - hw * 0.45, HZ - h * 0.48);
+      g.lineTo(cx - hw * 0.15, HZ - h * 0.74);
+      g.lineTo(cx, HZ - h);
+      g.lineTo(cx + hw * 0.2, HZ - h * 0.7);
+      g.lineTo(cx + hw * 0.5, HZ - h * 0.45);
+      g.lineTo(cx + hw, HZ);
+      g.closePath();
+      g.fill();
+    };
+    this.far = this.layer(0, yTop, P, H, (g) => {
+      g.fillStyle = "#c2cfdc";
+      for (const [cx, h, hw] of back) for (const dx of [-P, 0, P]) peak(g, cx + dx, h, hw);
+      const grd = g.createLinearGradient(0, yTop, 0, HZ);
+      grd.addColorStop(0, "#8fa6c0");
+      grd.addColorStop(0.6, "#adbfd2");
+      grd.addColorStop(1, "#d4d7cf");
+      g.fillStyle = grd;
+      for (const [cx, h, hw] of front) for (const dx of [-P, 0, P]) peak(g, cx + dx, h, hw);
+    }, 1);
+  },
+
+  // 中景: 丘と家並み、木の影絵
+  buildMid() {
+    const HZ = CONFIG.ROAD_Y, P = 420, H = 130, yTop = HZ - H;
+    const rnd = seeded(7331);
+    const ridgeB = (x) => HZ - 70 - 18 * (1 + Math.cos(TAU * x / P + 2.1)) / 2 - 10 * (1 + Math.cos(TAU * 3 * x / P + 0.4)) / 2;
+    const ridgeF = (x) => HZ - 36 - 14 * (1 + Math.cos(TAU * x / P)) / 2 - 8 * (1 + Math.cos(TAU * 2 * x / P + 0.7)) / 2;
+    const towns = [];
+    for (const cx of [26, 168, 296]) {
+      let x = cx;
+      const n = 4 + Math.floor(rnd() * 3);
+      for (let i = 0; i < n; i++) {
+        const w = 11 + rnd() * 7;
+        towns.push({ x, w, h: 13 + rnd() * 12, rise: w * (0.35 + rnd() * 0.25) });
+        x += w + 3 + rnd() * 3;
+      }
+    }
+    const trees = [];
+    for (let i = 0; i < 9; i++) trees.push({ x: rnd() * P, r: 5 + rnd() * 4 });
+    const ridge = (g, fn, col) => {
+      g.fillStyle = col;
+      g.beginPath();
+      g.moveTo(0, HZ);
+      for (let x = 0; x <= P; x += 6) g.lineTo(x, fn(x));
+      g.lineTo(P, HZ);
+      g.closePath();
+      g.fill();
+    };
+    this.mid = this.layer(0, yTop, P, H, (g) => {
+      ridge(g, ridgeB, "#d2c8ac");
+      ridge(g, ridgeF, "#bfae8c");
+      for (const b of towns) for (const dx of [-P, 0, P]) {
+        const x = b.x + dx;
+        const base = ridgeF(b.x + b.w / 2) + 3, top = base - b.h;
+        g.fillStyle = "#9d7f67";
+        g.fillRect(x, top, b.w, b.h);
+        g.fillStyle = "#86593f";
+        g.beginPath();
+        g.moveTo(x - 2, top);
+        g.lineTo(x + b.w / 2, top - b.rise);
+        g.lineTo(x + b.w + 2, top);
+        g.closePath();
+        g.fill();
+      }
+      g.fillStyle = "#8b966d";
+      for (const t of trees) for (const dx of [-P, 0, P]) {
+        const x = t.x + dx, base = ridgeF(t.x) + 3;
+        g.beginPath();
+        g.arc(x, base - t.r * 0.9, t.r, 0, TAU);
+        g.fill();
+      }
+    }, 1);
+  },
+
+  // 近景: 既存の家並み(見た目は従来どおり)
+  buildHouses() {
+    const HZ = CONFIG.ROAD_Y, P = 240, hh = 70, yTop = HZ - 100;
+    this.houses = this.layer(0, yTop, P, 100, (g) => {
+      for (const hx of [-P, 0, P]) {
+        g.fillStyle = "#e8dcc0";
+        g.fillRect(hx, HZ - hh, 90, hh);
+        g.fillStyle = "#b5451b";
+        g.beginPath();
+        g.moveTo(hx - 6, HZ - hh);
+        g.lineTo(hx + 45, HZ - hh - 26);
+        g.lineTo(hx + 96, HZ - hh);
+        g.closePath();
+        g.fill();
+        g.fillStyle = "#8e7452";
+        g.fillRect(hx + 14, HZ - hh + 18, 14, 18);
+        g.fillRect(hx + 60, HZ - hh + 18, 14, 18);
+      }
+    }, 1);
+  },
+
+  // 近景: 既存の電柱(見た目は従来どおり)
+  buildPoles() {
+    const HZ = CONFIG.ROAD_Y, P = 320, H = 134, yTop = HZ - 130;
+    this.poles = this.layer(0, yTop, P, H, (g) => {
+      g.strokeStyle = "#6f675b";
+      g.lineWidth = 5;
+      g.beginPath(); g.moveTo(120, HZ); g.lineTo(120, HZ - 130); g.stroke();
+      g.beginPath(); g.moveTo(104, HZ - 118); g.lineTo(136, HZ - 118); g.stroke();
+    }, 1);
+  },
+};
+
+//=================================================================
+// Fx: 走りと得点の演出(砂埃・キラキラ・紙吹雪・速度線・浮き文字・画面シェイク)
+// 粒子は合計 MAX 個まで(古いものから間引く)
+//=================================================================
+const Fx = {
+  MAX: 150,
+  parts: [],    // k: 0 砂埃 / 1 キラキラ / 2 星 / 3 紙吹雪 / 4 速度線
+  texts: [],
+  shakeMs: 0,
+  shakeDur: 1,
+  shakeAmp: 0,
+
+  clear() {
+    this.parts.length = 0;
+    this.texts.length = 0;
+    this.shakeMs = 0;
+  },
+
+  emit(p) {
+    if (this.parts.length >= this.MAX) this.parts.shift();
+    this.parts.push(p);
+  },
+
+  // 後輪の後ろの砂埃(速いときだけ)
+  dust(x, y, vx, vy) {
+    this.emit({ k: 0, x, y, vx, vy, g: 0.004, life: 420, max: 420, size: 2.6 + Math.random() * 2.2,
+      color: Math.random() < 0.5 ? "#d9cfbd" : "#c2b59c" });
+  },
+
+  // 着地の砂煙(接地点の左右に広がる)
+  landing(x, y, impact) {
+    const n = Math.min(9, 4 + Math.round(impact * 0.5));
+    for (let i = 0; i < n; i++) {
+      const side = i % 2 ? 1 : -1;
+      this.emit({ k: 0, x: x + side * (6 + Math.random() * 10), y: y - 2,
+        vx: side * (0.8 + Math.random() * 2.2), vy: -0.4 - Math.random() * 1.2, g: -0.01,
+        life: 520, max: 520, size: 3 + Math.random() * 3, color: "#c9bda6" });
+    }
+  },
+
+  // おにぎり取得: キラキラ + "+1"
+  pickup(x, y) {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + Math.random() * 0.4;
+      const sp = 1.2 + Math.random() * 1.8;
+      this.emit({ k: 1, x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.6, g: 0.05,
+        life: 480, max: 480, size: 3 + Math.random() * 2.5, color: i % 2 ? "#fff6d8" : "#e0a85a" });
+    }
+    if (this.texts.length >= 6) this.texts.shift();
+    this.texts.push({ x, y: y - 14, life: 700, max: 700, text: "+1" });
+  },
+
+  // 転倒: 星のバースト + 短い画面シェイク(約250ms、小さめ)
+  burst(x, y) {
+    const cols = ["#e0a85a", "#b5451b", "#fff6d8", "#d98a5c"];
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * TAU + Math.random() * 0.3;
+      const sp = 2 + Math.random() * 4;
+      this.emit({ k: 2, x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 0.03,
+        life: 480, max: 480, size: 3.5 + Math.random() * 3, rot: Math.random() * TAU, color: cols[i % 4] });
+    }
+  },
+
+  shake(ms, amp) {
+    this.shakeMs = ms;
+    this.shakeDur = ms;
+    this.shakeAmp = amp;
+  },
+
+  shakeOffset() {
+    if (this.shakeMs <= 0) return [0, 0];
+    const k = (this.shakeMs / this.shakeDur) * this.shakeAmp;
+    return [(Math.random() * 2 - 1) * k, (Math.random() * 2 - 1) * k];
+  },
+
+  // 日クリアの紙吹雪(上へ扇状に噴き上げて落ちる)
+  confetti(x, y) {
+    const cols = ["#b5451b", "#e0a85a", "#3b6ea5", "#d98a5c", "#f5f0e6", "#8e9a70"];
+    for (let i = 0; i < 90; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+      const sp = 3 + Math.random() * 6;
+      this.emit({ k: 3, x: x + (Math.random() - 0.5) * 40, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        g: 0.14, drag: 0.985, life: 2600, max: 2600, rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 0.3,
+        size: 4 + Math.random() * 3, color: cols[i % cols.length] });
+    }
+  },
+
+  // glow: 速度線の強さ 0..1 (基本速度に対して速いほど濃い)
+  step(dtMs, glow, VW, VH) {
+    if (glow > 0.05 && Math.random() < glow * 0.7) {
+      this.emit({ k: 4, x: VW + 8 + Math.random() * 30, y: 40 + Math.random() * (VH - 120),
+        vx: -(16 + Math.random() * 8) * (0.7 + glow * 0.5), vy: 0, g: 0,
+        life: 320, max: 320, size: 40 + Math.random() * 60, color: "#fffaf0" });
+    }
+    for (let i = this.parts.length - 1; i >= 0; i--) {
+      const p = this.parts[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += p.g;
+      if (p.drag) { p.vx *= p.drag; p.vy *= p.drag; }
+      if (p.vr) p.rot += p.vr;
+      p.life -= dtMs;
+      if (p.life <= 0) this.parts.splice(i, 1);
+    }
+    for (let i = this.texts.length - 1; i >= 0; i--) {
+      const t = this.texts[i];
+      t.y -= 0.5;
+      t.life -= dtMs;
+      if (t.life <= 0) this.texts.splice(i, 1);
+    }
+    if (this.shakeMs > 0) this.shakeMs -= dtMs;
+  },
+
+  star(ctx, x, y, s, rot) {
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const r = i % 2 === 0 ? s : s * 0.32;
+      const a = rot + (i * Math.PI) / 4;
+      const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  },
+
+  draw(ctx, VW) {
+    ctx.save();
+    for (const p of this.parts) {
+      const a = Math.max(0, p.life / p.max);
+      if (p.k === 4) {
+        // 速度線: 右端ほど濃く、中央へ流れるほど消える
+        const d = Math.min(1, Math.max(0, (VW - p.x) / (VW * 0.5)));
+        ctx.globalAlpha = a * (1 - d) * 0.6;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + p.size, p.y);
+        ctx.stroke();
+      } else if (p.k === 0) {
+        ctx.globalAlpha = a * 0.5;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (1.5 - 0.5 * a), 0, TAU);
+        ctx.fill();
+      } else if (p.k === 3) {
+        ctx.globalAlpha = Math.min(1, a * 1.6);
+        ctx.fillStyle = p.color;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.scale(1, Math.max(0.15, Math.abs(Math.cos(p.life * 0.02 + p.size))));
+        ctx.fillRect(-p.size, -p.size * 0.5, p.size * 2, p.size);
+        ctx.restore();
+      } else {
+        ctx.globalAlpha = a;
+        ctx.fillStyle = p.color;
+        this.star(ctx, p.x, p.y, p.size * (0.4 + 0.6 * a), p.rot || 0);
+      }
+    }
+    // 浮き文字("+1")
+    ctx.textAlign = "center";
+    ctx.font = "bold 15px sans-serif";
+    ctx.lineJoin = "round";
+    for (const t of this.texts) {
+      ctx.globalAlpha = Math.min(1, (t.life / t.max) * 1.5);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "rgba(255,248,235,0.95)";
+      ctx.strokeText(t.text, t.x, t.y);
+      ctx.fillStyle = "#b5451b";
+      ctx.fillText(t.text, t.x, t.y);
+    }
+    ctx.restore();
+  },
+};
+
+//=================================================================
 // Player: 状態機械(ground/air/wheelie/crash) + 地形追従
 //=================================================================
 class Player {
@@ -465,6 +912,8 @@ class Player {
     this.invulnTimer = 0;
     this.wheelRotation = 0;
     this.lives = CONFIG.LIVES_START;
+    this.landImpact = 0;   // 着地の衝撃(演出用。Gameが消費する。物理には使わない)
+    this.squash = 0;       // 着地の潰れ量 0..1(描画のみ)
   }
 
   get wheelie() { return this.state === "wheelie"; }
@@ -510,6 +959,7 @@ class Player {
     }
 
     if (!moving) return; // ポーズ/リザルト時は物理を進めない(見た目静止)
+    if (this.squash > 0) this.squash = Math.max(0, this.squash - dtMs / 170);
 
     // タイマー更新
     if (this.grounded) this.coyoteTimer = CONFIG.COYOTE_MS;
@@ -538,9 +988,12 @@ class Player {
       this.vy = Math.min(this.vy + CONFIG.GRAVITY, CONFIG.MAX_FALL_SPEED);
       this.footY += this.vy;
       if (this.footY >= gyEff) {
+        const impact = this.vy; // 演出用(物理には使わない)
         this.footY = gyEff;
         this.vy = 0;
         this.state = input.wheelieHeld ? "wheelie" : "ground";
+        this.landImpact = impact;
+        this.squash = Math.min(1, impact / 14);
         AudioFX.land();
       }
     } else {
@@ -567,6 +1020,13 @@ class Player {
     const cx = this.env.px;
     const footY = this.footY;
     ctx.save();
+    if (this.squash > 0 && this.state !== "crash") {
+      // 着地の潰れ(横に広がり縦に縮む。接地点を基準に)
+      const k = this.squash * 0.12;
+      ctx.translate(cx, footY);
+      ctx.scale(1 + k, 1 - k);
+      ctx.translate(-cx, -footY);
+    }
     if (this.state === "crash") {
       ctx.translate(cx, footY - CONFIG.PLAYER_H / 2);
       ctx.rotate(this.crashSpin);
@@ -673,8 +1133,10 @@ class Player {
 class World {
   constructor() {
     this.clouds = [];
-    for (let i = 0; i < 5; i++) {
-      this.clouds.push({ x: Math.random() * CONFIG.VW, y: 40 + Math.random() * 90, s: 0.6 + Math.random() * 0.8 });
+    const ys = [150, 60, 110, 165, 45, 95];
+    for (let i = 0; i < 6; i++) {
+      const k = i % 3; // 0:小 1:中 2:大。大きい雲ほど近くて速く流れる
+      this.clouds.push({ x: Math.random() * CONFIG.VW, y: ys[i], k, f: 0.02 + k * 0.025, wind: 0.1 + k * 0.1 });
     }
     this.reset();
   }
@@ -777,79 +1239,42 @@ class World {
     return { px, gyRaw, gyEff, tilt, inHoleFully: !!hole };
   }
 
-  update(speed) {
+  update(speed, moving) {
     for (const c of this.clouds) {
-      c.x -= speed * 0.12;
-      if (c.x < -60) c.x = CONFIG.VW + 60;
+      // スクロールの一部に加えて風で流れる(停止中は風も止まる)
+      c.x -= speed * c.f + (moving ? c.wind : 0);
+      if (c.x < -90) c.x = CONFIG.VW + 40 + Math.random() * 60;
     }
   }
 
   drawBackground(ctx, cameraX) {
-    const VW = CONFIG.VW, VH = CONFIG.VH;
-    const HZ = CONFIG.ROAD_Y; // 背景の地平線は基準線に固定(丘は手前側で重なる)
-    // 空
-    const g = ctx.createLinearGradient(0, 0, 0, HZ);
-    g.addColorStop(0, "#eadfc4");
-    g.addColorStop(1, "#f3ead8");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, VW, VH);
+    const A = Art;
+    // 空と太陽(事前描画)
+    A.blit(ctx, A.sky, 0, 0);
 
-    // 雲
-    ctx.fillStyle = "rgba(255,255,255,0.7)";
-    for (const c of this.clouds) {
-      ctx.beginPath();
-      ctx.ellipse(c.x, c.y, 26 * c.s, 12 * c.s, 0, 0, Math.PI * 2);
-      ctx.ellipse(c.x + 20 * c.s, c.y + 4 * c.s, 18 * c.s, 10 * c.s, 0, 0, Math.PI * 2);
-      ctx.ellipse(c.x - 18 * c.s, c.y + 5 * c.s, 16 * c.s, 9 * c.s, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    // 雲: 大きさごとに別の速さで流れる
+    for (const c of this.clouds) A.blit(ctx, A.clouds[c.k], c.x, c.y);
 
-    // 遠景: 山
-    const farOff = (cameraX * 0.25) % 480;
-    ctx.fillStyle = "#c9b795";
-    for (let i = -1; i <= Math.ceil(VW / 480) + 1; i++) {
-      const bx = i * 480 - farOff;
-      ctx.beginPath();
-      ctx.moveTo(bx, HZ - 60);
-      ctx.lineTo(bx + 140, HZ - 150);
-      ctx.lineTo(bx + 280, HZ - 60);
-      ctx.closePath();
-      ctx.fill();
-    }
+    // 遠景: 青い山(スクロール 0.12) / 中景: 丘・家並み・木(0.30)
+    // 近景: 家並み(0.55) / 電柱(0.77)。いずれも基準線(ROAD_Y)に足元を合わせる
+    this.drawTiled(ctx, A.far, cameraX * 0.12);
+    this.drawTiled(ctx, A.mid, cameraX * 0.30);
+    this.drawTiled(ctx, A.houses, cameraX * 0.55);
+    this.drawTiled(ctx, A.poles, cameraX * 0.77);
+  }
 
-    // 中景: 家並み
-    const midOff = (cameraX * 0.55) % 240;
-    for (let i = -1; i <= Math.ceil(VW / 240) + 1; i++) {
-      const hx = i * 240 - midOff;
-      const hh = 70;
-      ctx.fillStyle = "#e8dcc0";
-      ctx.fillRect(hx, HZ - hh, 90, hh);
-      ctx.fillStyle = "#b5451b";
-      ctx.beginPath();
-      ctx.moveTo(hx - 6, HZ - hh);
-      ctx.lineTo(hx + 45, HZ - hh - 26);
-      ctx.lineTo(hx + 96, HZ - hh);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = "#8e7452";
-      ctx.fillRect(hx + 14, HZ - hh + 18, 14, 18);
-      ctx.fillRect(hx + 60, HZ - hh + 18, 14, 18);
-    }
-
-    // 手前: 電柱
-    const poleOff = (cameraX * 0.77) % 320;
-    ctx.strokeStyle = "#6f675b";
-    ctx.lineWidth = 5;
-    for (let i = -1; i <= Math.ceil(VW / 320) + 1; i++) {
-      const px = i * 320 - poleOff + 120;
-      ctx.beginPath();
-      ctx.moveTo(px, HZ);
-      ctx.lineTo(px, HZ - 130);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(px - 16, HZ - 118);
-      ctx.lineTo(px + 16, HZ - 118);
-      ctx.stroke();
+  // 幅 P のタイルを横に並べ、pos 分だけ左へずらす(継ぎ目は1pxずつ重ねて消す)
+  drawTiled(ctx, L, pos) {
+    const P = L.w, VW = CONFIG.VW, kx = L.c.width / P;
+    const off = pos % P;
+    for (let x = -off - P; x < VW; x += P) {
+      // 画面内に入る部分だけ描く(オーバードロー削減)。+1px は次のタイルとの継ぎ目消し
+      const a = Math.max(0, x);
+      const b = Math.min(VW, x + P + 1);
+      if (b <= a) continue;
+      const sx0 = (a - x) * kx;
+      const sw = Math.min(L.c.width - sx0, (b - a) * kx);
+      ctx.drawImage(L.c, sx0, 0, sw, L.c.height, a, L.y0, sw / kx, L.h);
     }
   }
 
@@ -1294,6 +1719,7 @@ const Game = {
     this.world.reset();
     this.player.reset();
     this.spawner.reset();
+    Fx.clear();
     this.setState("play");
   },
 
@@ -1326,6 +1752,7 @@ const Game = {
   dayClear() {
     if (this.noMissToday) this.score += CONFIG.DAY_CLEAR_BONUS;
     AudioFX.dayClear();
+    Fx.confetti(CONFIG.VW * 0.5, 150);
     document.getElementById("res-title").textContent = `${this.day}日目 登校成功！`;
     document.getElementById("res-body").innerHTML =
       `<div class="score-line">スコア：${this.score}</div>` +
@@ -1377,6 +1804,9 @@ const Game = {
 
   onCrash(px) {
     this.noMissToday = false;
+    // 演出: 星のバーストと短い画面シェイク(判定には使わない)
+    Fx.burst(px, this.player.footY - CONFIG.PLAYER_H * 0.5);
+    Fx.shake(250, 4);
     this.distanceToday = Math.max(0, this.distanceToday - CONFIG.CRASH_PULLBACK);
     // プレイヤー近傍の障害物と穴を撤去し、リスポーン地点の安全を保証する
     const safeMin = px - 150, safeMax = px + 220;
@@ -1406,6 +1836,9 @@ const Game = {
     const moving = isPlaying || isTitle;
     const px = this.playerX();
 
+    // 演出の時間経過(一時停止中は止める。速度線の強さは直前のステップの値)
+    if (this.state !== "paused") Fx.step(dtMs, this._speedGlow || 0, CONFIG.VW, CONFIG.VH);
+
     this.updateSpeedFactor(dtS, isPlaying);
 
     let speed;
@@ -1418,14 +1851,22 @@ const Game = {
     }
     const scrollHalted = this.player.state === "crash";
     const eff = (moving && !scrollHalted) ? speed : 0;
+    // 速度線の強さ(基本速度に対する比。基準を超えたら出る)
+    this._speedGlow = (isPlaying && !scrollHalted)
+      ? Math.max(0, Math.min(1, (eff / this.scrollSpeed() - 1.12) / 0.4)) : 0;
 
     this.world.ensure(this.cameraX + CONFIG.VW + 500, this.day);
     this.cameraX += eff;
     this.world.prune(this.cameraX - 300);
-    this.world.update(eff);
+    this.world.update(eff, moving);
 
     const env = this.world.playerEnv(this.cameraX + px, px);
     this.player.update(dtMs, Input, moving, env);
+    // 着地の砂煙(演出のみ)
+    if (this.player.landImpact > 0) {
+      Fx.landing(px, this.player.footY, this.player.landImpact);
+      this.player.landImpact = 0;
+    }
     this.spawner.update(eff, this.day, isPlaying && !scrollHalted, this.cameraX, this.world);
 
     if (!isPlaying) return;
@@ -1434,6 +1875,11 @@ const Game = {
       this.distanceToday += eff;
       this.distanceTotalM += eff / CONFIG.PIXELS_PER_METER;
       this.score = Math.round(this.score + (eff / CONFIG.PIXELS_PER_METER) * CONFIG.SCORE_PER_METER);
+    }
+
+    // 速いときは後輪の後ろに砂埃(演出のみ)
+    if (!scrollHalted && this.player.grounded && eff > CONFIG.BASE_SCROLL_SPEED * 1.1 && Math.random() < 0.6) {
+      Fx.dust(px - 22, this.player.footY - 14, -eff * 0.3 + (Math.random() - 0.5) * 1.2, -0.3 - Math.random() * 0.5);
     }
 
     // 障害物との衝突
@@ -1457,6 +1903,7 @@ const Game = {
         this.score += CONFIG.COIN_SCORE;
         if (this.coinCount % CONFIG.COINS_PER_LIFE === 0) this.player.lives += 1;
       }
+      for (const c of gotCoins) Fx.pickup(c.sx, c.y); // キラキラ + "+1"
       AudioFX.coin();
     }
 
@@ -1498,6 +1945,14 @@ const Game = {
 
     const L = compact ? 12 : 18;
     const topY = ST + (compact ? 24 : 34);
+    const barY = topY + 8, barW = compact ? 110 : 180, barH = compact ? 8 : 10;
+    const smY = barY + barH + (compact ? 7 : 9);
+    const lvY = smY + (compact ? 20 : 24);
+    const lvR = compact ? 5 : 7;
+
+    // 左上の札: 日・距離・速度・残機
+    const panelTop = topY - (compact ? 18 : 24);
+    hudPanel(ctx, L - 8, panelTop, barW + (compact ? 38 : 44), lvY + lvR + 8 - panelTop);
 
     ctx.textAlign = "left";
     ctx.font = compact ? "bold 16px sans-serif" : "bold 20px sans-serif";
@@ -1505,7 +1960,6 @@ const Game = {
     ctx.fillText(`${this.day}日目`, L, topY);
 
     // 距離バー
-    const barY = topY + 8, barW = compact ? 110 : 180, barH = compact ? 8 : 10;
     const pct = Math.min(1, this.distanceToday / this.dayGoal());
     ctx.fillStyle = "rgba(43,40,35,0.25)";
     ctx.fillRect(L, barY, barW, barH);
@@ -1515,12 +1969,10 @@ const Game = {
     ctx.strokeRect(L, barY, barW, barH);
 
     // 速度メーター(v2)
-    const smY = barY + barH + (compact ? 7 : 9);
     this.drawSpeedMeter(ctx, L, smY, barW, compact ? 6 : 8);
 
     // 残機(自転車アイコン)
-    const lvY = smY + (compact ? 20 : 24);
-    const lvR = compact ? 5 : 7, lvGap = compact ? 20 : 26;
+    const lvGap = compact ? 20 : 26;
     for (let i = 0; i < this.player.lives; i++) {
       const lx = L + 4 + i * lvGap, ly = lvY;
       ctx.strokeStyle = "#2b2823"; ctx.lineWidth = 2;
@@ -1529,21 +1981,34 @@ const Game = {
       ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + lvR * 0.85, ly - lvR - 1); ctx.lineTo(lx + lvR * 1.7, ly); ctx.stroke();
     }
 
-    // スコア/おにぎり(右上、ミュート/ポーズボタンの下に縦積み。コンパクト時はフォント縮小)
+    // スコア/おにぎり(右上、ミュート/ポーズボタンの下に縦積みの札。コンパクト時はフォント縮小)
     const R = VW - (compact ? 12 : 18);
-    const scoreY = Math.max(topY, (CONFIG.TOPBAR_CLEAR || 0) + (compact ? 14 : 18));
+    const scoreY = Math.max(topY, (CONFIG.TOPBAR_CLEAR || 0) + (compact ? 22 : 26));
+    const fsBig = compact ? 16 : 20, fsSmall = compact ? 11 : 14, lineGap = compact ? 16 : 20;
+    const t1 = `スコア ${this.score}`, t2 = `おにぎり ${this.coinCount}`;
+    ctx.font = `bold ${fsBig}px sans-serif`;
+    const w1 = ctx.measureText(t1).width;
+    ctx.font = `${fsSmall}px sans-serif`;
+    const w2 = ctx.measureText(t2).width;
+    const pw = Math.max(w1, w2) + 22;
+    hudPanel(ctx, R + 8 - pw, scoreY - fsBig - 6, pw, fsBig + lineGap + 14);
     ctx.textAlign = "right";
-    ctx.font = compact ? "bold 16px sans-serif" : "bold 20px sans-serif";
     ctx.fillStyle = "#2b2823";
-    ctx.fillText(`スコア ${this.score}`, R, scoreY);
-    ctx.font = compact ? "11px sans-serif" : "14px sans-serif";
-    ctx.fillText(`おにぎり ${this.coinCount}`, R, scoreY + (compact ? 16 : 20));
+    ctx.font = `bold ${fsBig}px sans-serif`;
+    ctx.fillText(t1, R, scoreY);
+    ctx.font = `${fsSmall}px sans-serif`;
+    ctx.fillText(t2, R, scoreY + lineGap);
 
     ctx.restore();
   },
 
   render(ctx) {
-    ctx.clearRect(0, 0, CONFIG.VW, CONFIG.VH);
+    const VW = CONFIG.VW, VH = CONFIG.VH;
+    ctx.clearRect(0, 0, VW, VH);
+    Art.ensure(this.day);
+    const [shx, shy] = Fx.shakeOffset();
+    ctx.save();
+    ctx.translate(shx, shy); // 転倒時の画面シェイク(シーンだけ揺らし、HUDは揺らさない)
     this.world.drawBackground(ctx, this.cameraX);
     this.world.drawRoad(ctx, this.cameraX);
     if (this.state === "play" || this.state === "paused" || this.state === "dayclear" || this.state === "gameover") {
@@ -1551,6 +2016,8 @@ const Game = {
       this.spawner.drawCoins(ctx);
     }
     this.player.draw(ctx); // タイトルでも背景演出として表示
+    Fx.draw(ctx, VW);
+    ctx.restore();
     if (this.state === "play") this.drawHUD(ctx);
   },
 
