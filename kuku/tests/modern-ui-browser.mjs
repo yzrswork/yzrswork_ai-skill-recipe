@@ -195,6 +195,30 @@ try {
         await page.setViewportSize({ width, height:844 });
         await noOverflow(page, `${engine} ${width}px`);
       }
+      // 回帰: PCの1280x720ではブランドが枠内の1行に収まり、HOMEの主CTAが固定ナビに隠れない。横長の844x390ではスクロールで届く。
+      const layoutAt = () => page.evaluate(() => {
+        const shell = document.querySelector('.app-shell').getBoundingClientRect();
+        const brand = document.querySelector('.mini-brand').getBoundingClientRect();
+        const cta = document.querySelector('#home-continue');
+        const box = cta.getBoundingClientRect();
+        const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return {
+          brandInFrame: brand.left >= shell.left && brand.right <= shell.right && brand.height < 40,
+          ctaAboveNav: box.bottom <= nav.top,
+          ctaHit: !!hit && (hit === cta || cta.contains(hit)),
+        };
+      });
+      await page.goto(base); await page.locator('#home-continue').waitFor();
+      const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await page.setViewportSize({ width:1280, height:720 }); await settle(); await page.evaluate(() => scrollTo(0, 0));
+      const desktop = await layoutAt();
+      check(desktop.brandInFrame, `${engine} 1280x720: brand stays on one line inside the app frame`);
+      check(desktop.ctaAboveNav && desktop.ctaHit, `${engine} 1280x720: HOME CTA is visible above the bottom nav`);
+      await page.setViewportSize({ width:844, height:390 }); await settle();
+      await page.evaluate(() => document.querySelector('#home-continue').scrollIntoView({ block:'center' }));
+      const landscape = await layoutAt();
+      check(landscape.ctaHit && landscape.ctaAboveNav, `${engine} 844x390: HOME CTA is reachable by scroll, not hidden by the nav`);
       check(errors.length === 0, `${engine} JavaScript errors: ${errors}`);
       check(failed.length === 0, `${engine} failed network requests: ${failed}`);
       await context.close();
