@@ -2008,7 +2008,15 @@ const Game = {
     Art.ensure(this.day);
     const [shx, shy] = Fx.shakeOffset();
     ctx.save();
-    ctx.translate(shx, shy); // 転倒時の画面シェイク(シーンだけ揺らし、HUDは揺らさない)
+    if (shx || shy) {
+      // 転倒時の画面シェイク(シーンだけ揺らし、HUDは揺らさない)。
+      // ずらした端に何も描かれない隙間が出ないよう、揺れ幅のぶんだけ少し拡大する。
+      const m = Math.max(Math.abs(shx), Math.abs(shy)) + 1;
+      const s = 1 + (2 * m) / Math.min(VW, VH);
+      ctx.translate(VW / 2 + shx, VH / 2 + shy);
+      ctx.scale(s, s);
+      ctx.translate(-VW / 2, -VH / 2);
+    }
     this.world.drawBackground(ctx, this.cameraX);
     this.world.drawRoad(ctx, this.cameraX);
     if (this.state === "play" || this.state === "paused" || this.state === "dayclear" || this.state === "gameover") {
