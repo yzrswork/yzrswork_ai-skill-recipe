@@ -52,6 +52,9 @@
   #hud .cell{display:flex; flex-direction:column; gap:2px; line-height:1;}
   #hud .k{font-size:9px; color:#b6a68c; letter-spacing:.18em; white-space:nowrap;}
   #hud .v{font-size:16px; font-weight:700; font-variant-numeric:tabular-nums; color:var(--cream);}
+  /* ピノを取ったとき、ピノの数だけがぽんと弾む（ゲームの手応え） */
+  #hud .v.bump{animation:hudBump .42s ease-out; transform-origin:right center;}
+  @keyframes hudBump{0%{transform:scale(1);} 40%{transform:scale(1.3); color:#fff2b0;} 100%{transform:scale(1);}}
   .hud-brand .v{color:var(--gold); font-size:15px; letter-spacing:.1em;}
   #hud .spacer{flex:1;}
   .iconbtn{
@@ -542,6 +545,10 @@ const ENEMY_R = 17;               // 敵の当たり判定半径
 
 const clampNum = (v, a, b) => (v < a ? a : (v > b ? b : v));
 
+/* 動きの強さ。「視差を減らす」設定（prefers-reduced-motion）のときは揺れや流れを控えめにする */
+const mqReduceMotion = (window.matchMedia) ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+function motionK() { return (mqReduceMotion && mqReduceMotion.matches) ? 0.35 : 1; }
+
 /* ============================================================
    部屋データ（クリア回数に応じてローテーション）
    ============================================================ */
@@ -733,8 +740,16 @@ const game = {
   clearReward: 0, clearDefeats: 0, clearPino: 0,
 };
 
-const fx = { parts: [], rings: [], pops: [], trail: [], confetti: [], flash: 0 };
+const fx = { parts: [], rings: [], pops: [], trail: [], confetti: [], flash: 0, dust: [] };
 const CONFETTI_COLORS = ['#ffd97a', '#ff9fb0', '#9fe0ff', '#b6f29c', '#fff6d8'];
+
+/* 前景の光のほこり。見た目だけで、当たり判定やゲームの動きには関係しない */
+const motes = [];
+for (let i = 0; i < 16; i++) {
+  motes.push({ x: Math.random() * W, y: Math.random() * H,
+               vx: (Math.random() * 2 - 1) * 5, vy: -(2 + Math.random() * 4),
+               r: 0.9 + Math.random() * 1.3, ph: Math.random() * 6.28 });
+}
 
 function arenaCenter() { return { x: (ARENA.x0 + ARENA.x1) / 2, y: (ARENA.y0 + ARENA.y1) / 2 }; }
 function makePino() {
@@ -1115,14 +1130,27 @@ function collectFallingPino() {
   game.shake = Math.max(game.shake, 0.2);
   audio.fallCollect();
   toast('アイスのピノ +1');
+  fx.pops.push({ x:game.pino.x, y:game.pino.y - 40, text:'+1', life:0.9, max:0.9, color:'#fff2b0', size:20 });
+  fx.rings.push({ x:game.pino.x, y:game.pino.y, rad:2, max:46, life:0.5, mx:0.5, color:'#fff6d8', width:2.6, delay:0 });
   syncHud();
+  el.uiPino.classList.remove('bump'); void el.uiPino.offsetWidth; el.uiPino.classList.add('bump');
+}
+/* 着地の土煙。床に当たった所から横へ広がって消える（見た目だけ） */
+function spawnDust(x, y, n) {
+  for (let i = 0; i < n; i++) {
+    const side = i % 2 ? 1 : -1;
+    fx.dust.push({ x: x + (Math.random() - 0.5) * 16, y,
+                   vx: side * (30 + Math.random() * 70), vy: -(8 + Math.random() * 26),
+                   r: 2.5 + Math.random() * 2, grow: 10 + Math.random() * 8,
+                   life: 0.5 + Math.random() * 0.25, max: 0.75 });
+  }
 }
 function updateFallingPino(dt) {
   const f = game.fallItem;
   if (f) {
     if (f.phase === 'falling') {
       f.vy += 260 * dt; f.y += f.vy * dt;
-      if (f.y >= f.targetY) { f.y = f.targetY; f.phase = 'bounce'; f.vy = -160; }
+      if (f.y >= f.targetY) { f.y = f.targetY; f.phase = 'bounce'; f.vy = -160; spawnDust(f.x, f.targetY + 14, 8); }
     } else if (f.phase === 'bounce') {
       f.vy += 460 * dt; f.y += f.vy * dt;
       if (f.y >= f.targetY) { f.y = f.targetY; f.phase = 'idle'; f.life = 8; }
@@ -1203,7 +1231,7 @@ function setupStage() {
   game.defeatedCount = 0; game.spawnedCount = 0; game.spawnSchedule = [];
   game.sessionPino = 0; game.barrierUsed = false; game.invulnT = 0;
   game.shake = 0; game.freezeT = 0;
-  fx.parts.length = 0; fx.rings.length = 0; fx.pops.length = 0; fx.trail.length = 0; fx.confetti.length = 0; fx.flash = 0;
+  fx.parts.length = 0; fx.rings.length = 0; fx.pops.length = 0; fx.trail.length = 0; fx.confetti.length = 0; fx.flash = 0; fx.dust.length = 0;
   const initialN = Math.min(game.diff.cap, game.diff.total);
   for (let i = 0; i < initialN; i++) game.spawnSchedule.push(INITIAL_SPAWN_DELAY + i * 0.35);
   spawnStick();
@@ -1306,7 +1334,7 @@ function backToHome() {
   game.room = ROOMS[save.totalClears % ROOMS.length];
   game.toy = game.room.gimmick === 'toy' ? { x:250, y:382, r:18, phase:Math.random() * Math.PI * 2 } : null;
   game.pino = makePino();
-  fx.parts.length = 0; fx.rings.length = 0; fx.pops.length = 0; fx.trail.length = 0; fx.confetti.length = 0; fx.flash = 0;
+  fx.parts.length = 0; fx.rings.length = 0; fx.pops.length = 0; fx.trail.length = 0; fx.confetti.length = 0; fx.flash = 0; fx.dust.length = 0;
   syncHud(); refreshHomeUI();
   showScreen('home');
 }
@@ -1593,7 +1621,27 @@ function spawnConfetti(n) {
     });
   }
 }
+/* 粒子の上限。たくさん出ても古いものから捨て、60fpsを保つ */
+function capList(arr, max) { if (arr.length > max) arr.splice(0, arr.length - max); }
+function updateMotes(dt) {
+  const k = motionK();
+  for (const m of motes) {
+    m.x += (m.vx + Math.sin(game.t * 0.6 + m.ph) * 4) * dt * k;
+    m.y += m.vy * dt * k;
+    if (m.y < -6) { m.y = H + 6; m.x = Math.random() * W; }
+    m.x = ((m.x % W) + W) % W;
+  }
+}
 function updateFx(dt) {
+  capList(fx.parts, 220); capList(fx.dust, 48); capList(fx.pops, 12); capList(fx.rings, 24); capList(fx.confetti, 120);
+  updateMotes(dt);
+  for (let i = fx.dust.length - 1; i >= 0; i--) {
+    const d = fx.dust[i];
+    d.life -= dt;
+    if (d.life <= 0) { fx.dust.splice(i, 1); continue; }
+    d.x += d.vx * dt; d.y += d.vy * dt; d.r += d.grow * dt;
+    const damp = Math.max(0, 1 - 4 * dt); d.vx *= damp; d.vy *= damp;
+  }
   for (let i = fx.parts.length - 1; i >= 0; i--) {
     const p = fx.parts[i];
     p.life -= dt;
@@ -1637,14 +1685,16 @@ function roundRectPath(x, y, w, h, r) {
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
-function drawWall(room) {
+function drawWall(room, dx) {
+  // dx: 遠景のずれ（ぴの君の動きの反対向きに少しだけ動く）。壁の色は動かさない
   const g = ctx.createLinearGradient(0, 0, 0, ARENA.y0);
   g.addColorStop(0, room.wallA); g.addColorStop(1, room.wallB);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, ARENA.y0);
   ctx.save();
   ctx.globalAlpha = 0.16; ctx.fillStyle = room.wallB;
-  for (let x = 0; x < W; x += 24) ctx.fillRect(x, 0, 12, ARENA.y0);
+  for (let x = -24; x < W + 24; x += 24) ctx.fillRect(x + dx, 0, 12, ARENA.y0);
   ctx.restore();
+  ctx.save(); ctx.translate(dx, 0);
   // 窓
   ctx.save();
   ctx.translate(40, 16);
@@ -1678,6 +1728,20 @@ function drawWall(room) {
   ctx.font = "700 25px 'Hiragino Kaku Gothic ProN', sans-serif";
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText('ぴの君', fw / 2, fh / 2 + 2);
+  ctx.restore();
+  ctx.restore();
+}
+/* 窓から床へ落ちる光の帯。ゆっくり揺れるだけで、当たり判定とは関係ない */
+function drawLightShaft() {
+  const sway = Math.sin(game.t * 0.45) * 14 * motionK();
+  const g = ctx.createLinearGradient(0, 68, 0, ARENA.y1 - 8);
+  g.addColorStop(0, 'rgba(255,246,216,.2)'); g.addColorStop(1, 'rgba(255,246,216,.03)');
+  ctx.save();
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(40, 68); ctx.lineTo(94, 68);
+  ctx.lineTo(230 + sway, ARENA.y1 - 8); ctx.lineTo(110 + sway, ARENA.y1 - 8);
+  ctx.closePath(); ctx.fill();
   ctx.restore();
 }
 function drawFloor(room) {
@@ -1775,7 +1839,7 @@ function drawStick() {
   ctx.strokeStyle = '#c9a86b'; ctx.lineWidth = 1.2; ctx.stroke();
   ctx.restore();
 }
-function drawPinoShape(x, y, scale, powered, dirx, diry, stretchX = 1, stretchY = 1, celebrate = false) {
+function drawPinoShape(x, y, scale, powered, dirx, diry, stretchX = 1, stretchY = 1, celebrate = false, blink = false) {
   // 床の木目に沈まないよう、足元に影を落としてから本体を描く
   ctx.save();
   ctx.globalAlpha = 0.22; ctx.fillStyle = '#000';
@@ -1807,8 +1871,19 @@ function drawPinoShape(x, y, scale, powered, dirx, diry, stretchX = 1, stretchY 
   // チョコのつや。本体からはみ出さない大きさに収める
   ctx.strokeStyle = 'rgba(255,233,201,.55)'; ctx.lineWidth = 1.4 * scale;
   ctx.beginPath(); ctx.arc(-3.5 * scale, -7 * scale, 7.5 * scale, Math.PI * 1.02, Math.PI * 1.52); ctx.stroke();
+  // ほっぺ。チョコの体の内側に収まる位置に、うすく色をのせる
+  ctx.fillStyle = powered || celebrate ? 'rgba(255,150,130,.5)' : 'rgba(255,150,130,.34)';
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.ellipse(s * 9 * scale, 4 * scale, 2.8 * scale, 1.8 * scale, 0, 0, Math.PI * 2); ctx.fill();
+  }
   const eyeY = -3 * scale, eyeDX = 6 * scale;
   for (const s of [-1, 1]) {
+    if (blink) {
+      // まばたき：目を閉じた一本線
+      ctx.strokeStyle = '#2a1708'; ctx.lineWidth = 1.8 * scale; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(s * eyeDX - 3.2 * scale, eyeY + 0.6 * scale); ctx.lineTo(s * eyeDX + 3.2 * scale, eyeY + 0.6 * scale); ctx.stroke();
+      continue;
+    }
     ctx.fillStyle = '#fff6e6';
     ctx.beginPath(); ctx.ellipse(s * eyeDX, eyeY, 3.4 * scale, 4 * scale, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#2a1708';
@@ -1868,7 +1943,9 @@ function drawPino() {
   const step = p.moving ? Math.sin(p.bobPhase) : 0;
   const stretchX = p.moving ? 1 + step * 0.055 : 1 + Math.sin(p.idlePhase) * 0.012;
   const stretchY = p.moving ? 1 - step * 0.055 : 1 - Math.sin(p.idlePhase) * 0.012;
-  drawPinoShape(x, y, PINO_SCALE, powered, p.dirx || 0, p.diry || 0, stretchX, stretchY, p.celebrate > 0);
+  // まばたきは2つの周期を重ねて、毎回同じ間隔に見えないようにする（一瞬だけ目を閉じる）
+  const blink = (game.t % 3.4) < 0.12 || ((game.t + 2.1) % 5.3) < 0.12;
+  drawPinoShape(x, y, PINO_SCALE, powered, p.dirx || 0, p.diry || 0, stretchX, stretchY, p.celebrate > 0, blink);
   if (powered) {
     ctx.save();
     ctx.translate(x + r * 0.85, y - r * 0.1);
@@ -2017,6 +2094,27 @@ function drawStarShape(x, y, r) {
   ctx.closePath(); ctx.fill();
   ctx.restore();
 }
+function drawDust() {
+  if (!fx.dust.length) return;
+  ctx.save();
+  ctx.fillStyle = '#f3e2c2';
+  for (const d of fx.dust) {
+    ctx.globalAlpha = 0.55 * clampNum(d.life / d.max, 0, 1);
+    ctx.beginPath(); ctx.arc(d.x, d.y, Math.max(0.5, d.r), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawMotes() {
+  // 前景は遠景より大きくずれる（奥行き）。ぴの君が右へ行くと、ほこりは左へながれる
+  const par = -(game.pino.x - W / 2) * 0.12 * motionK();
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = '#fff1cf';
+  for (const m of motes) {
+    let x = (m.x + par) % W; if (x < 0) x += W;
+    ctx.globalAlpha = 0.22 + 0.18 * Math.sin(game.t * 2 + m.ph);
+    ctx.beginPath(); ctx.arc(x, m.y, m.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
 function drawOverlayFx() {
   for (const c of fx.confetti) {
     ctx.save();
@@ -2126,10 +2224,12 @@ function drawStateOverlay() {
 function render() {
   ctx.save();
   ctx.clearRect(0, 0, W, H);
-  drawWall(game.room);
+  // 遠景（壁の飾り）は、ぴの君と反対向きに少しだけずれて奥行きを出す
+  drawWall(game.room, -(game.pino.x - W / 2) * 0.04 * motionK());
   drawFloor(game.room);
+  drawLightShaft();
   if (game.shake > 0) {
-    const s = game.shake * 6;
+    const s = game.shake * 6 * motionK();
     ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
   }
   drawFurniture(game.room);
@@ -2138,7 +2238,9 @@ function render() {
   drawFallingPino();
   for (const e of game.enemies) drawEnemy(e);
   if (game.state !== S.HIT) drawPino(); else drawPinoDying();
+  drawDust();
   drawSteam();
+  drawMotes();
   drawOverlayFx();
   drawRadarArrow();
   drawJoystick();
