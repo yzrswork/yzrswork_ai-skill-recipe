@@ -27,7 +27,8 @@ header{height:76px;flex:none;display:flex;align-items:center;justify-content:spa
 .intro{position:absolute;top:22px;left:8px;right:8px;text-align:center;pointer-events:none}
 .eyebrow{font-size:10px;font-weight:900;letter-spacing:.2em;color:#5f7b71}.intro h1{font-size:clamp(27px,7.9vw,40px);letter-spacing:-.06em;margin:7px 0 5px;color:#3c5557}.intro h1 span{color:#da5a60}.intro p{margin:0;font-size:12px;font-weight:700;color:#5b746c}
 #hint{position:absolute;top:17px;left:8px;right:8px;display:flex;justify-content:center;pointer-events:none}#hint span{background:#fffef3e8;border:2px solid #fff;border-radius:24px;padding:10px 18px;font-size:13px;font-weight:800;box-shadow:0 3px 0 #d4e8df}
-#hud{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:start;pointer-events:none;font-size:21px;font-weight:900;color:#4a6264}#hud small{display:block;font-size:10px;margin-top:3px;color:#657d76}#lives{font-size:21px;letter-spacing:3px;color:#d75f6a}
+/* Game view only (the HUD is hidden elsewhere). Inset past the hanging stars, which sit at 7% / 93% of the width in paintBackdrop. */
+#hud{position:absolute;top:12px;left:calc(7% + 20px);right:calc(7% + 20px);display:flex;justify-content:space-between;align-items:start;pointer-events:none;font-size:21px;font-weight:900;color:#4a6264}#hud small{display:block;font-size:10px;margin-top:3px;color:#657d76}#lives{font-size:21px;letter-spacing:3px;color:#d75f6a}
 #footer{flex:none;padding:16px 20px 13px}
 #home-controls{display:grid;grid-template-columns:1fr;gap:10px;max-width:440px;margin:auto}
 .big-button{min-height:58px;display:flex;align-items:center;justify-content:center;gap:11px;padding:12px 18px;border-radius:24px;font-size:19px;border:2px solid #fff8;box-shadow:0 5px 0 #cb555c;background:#ed777b;color:#fff}
