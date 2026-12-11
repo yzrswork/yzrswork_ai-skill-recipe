@@ -247,6 +247,24 @@ function burst(stage, x, y, count=24, palette=null){
   setTimeout(()=>{ if(layer.parentNode) layer.parentNode.removeChild(layer); }, 1100);
 }
 
+/* 進捗ドットを「できた」にし、その場でぽんと跳ねさせる */
+function markDotDone(stage, idx){
+  const dots = stage.querySelector('.progress-dots');
+  const d = dots && dots.children[idx];
+  if(!d) return;
+  d.classList.add('done', 'dot-pop');
+}
+
+/* 正解のひとこと（やったね！など）をお手本のそばに出す */
+const CHEERS = ['やったね！','すごい！','ぴったり！','できた！'];
+function showCheer(parent){
+  const b = document.createElement('div');
+  b.className = 'cheer';
+  b.textContent = pick(CHEERS);
+  parent.appendChild(b);
+  setTimeout(()=>{ if(b.parentNode) b.parentNode.removeChild(b); }, 1150);
+}
+
 /* =========================================================
  * 共通: 「もう一度」+ 花火
  * ========================================================= */
@@ -262,11 +280,46 @@ function clearShow(stage, onAgain){
   setTimeout(Audio.sparkle, 250);
   setTimeout(Audio.sparkle, 500);
 
+  // 紙吹雪: 約40枚、パレット色の丸と四角が回転しながら上から落ちる
+  const confetti = document.createElement('div');
+  confetti.className = 'confetti-layer';
+  const fall = (stage.clientHeight || rect.height) + 40;
+  const palette = Object.values(COLORS);
+  for(let i=0;i<40;i++){
+    const p = document.createElement('span');
+    p.className = 'confetti';
+    const isCircle = i % 2 === 0;
+    const w = isCircle ? randInt(8,12) : randInt(6,9);
+    const h = isCircle ? w : randInt(12,18);
+    p.style.setProperty('--cx', rand(2,96)+'%');
+    p.style.setProperty('--cw', w+'px');
+    p.style.setProperty('--ch', h+'px');
+    p.style.setProperty('--cc', palette[i % palette.length]);
+    p.style.setProperty('--cr', isCircle ? '50%' : '2px');
+    p.style.setProperty('--cd', Math.round(rand(1600,2200))+'ms');
+    p.style.setProperty('--cdelay', Math.round(rand(0,400))+'ms');
+    p.style.setProperty('--cdx', Math.round(rand(-60,60))+'px');
+    p.style.setProperty('--cfall', fall+'px');
+    p.style.setProperty('--crot', randInt(-540,540)+'deg');
+    confetti.appendChild(p);
+  }
+  stage.appendChild(confetti);
+  // 落ち切ったら紙吹雪のDOMを消す
+  setTimeout(()=>{ if(confetti.parentNode) confetti.parentNode.removeChild(confetti); }, 2800);
+
   const overlay = document.createElement('div');
   overlay.className = 'firework-overlay';
   const msg = document.createElement('div');
   msg.className = 'firework-message';
-  msg.textContent = '🎉';
+  // 大きな星と「ぜんぶできた！」
+  const star = document.createElement('div');
+  star.className = 'clear-star';
+  star.appendChild(shapeSvg('star', COLORS.yellow, {stroke:'#E0A500', strokeWidth:4}));
+  const label = document.createElement('div');
+  label.className = 'clear-label';
+  label.textContent = 'ぜんぶできた！';
+  msg.appendChild(star);
+  msg.appendChild(label);
   overlay.appendChild(msg);
   stage.appendChild(overlay);
 
@@ -330,7 +383,10 @@ function GameColor(stage){
     const targetBall = document.createElement('div');
     targetBall.className = 'target-ball';
     targetBall.style.background = COLORS[target];
-    targetArea.appendChild(targetBall);
+    const plate = document.createElement('div');
+    plate.className = 'target-plate';
+    plate.appendChild(targetBall);
+    targetArea.appendChild(plate);
     stage.appendChild(targetArea);
 
     const choicesArea = document.createElement('div');
@@ -380,6 +436,9 @@ function GameColor(stage){
       r2.left + r2.width/2 - stageRect.left,
       r2.top + r2.height/2 - stageRect.top,
       18, [COLORS[target], '#fff', COLORS[target]]);
+
+    markDotDone(stage, round);
+    showCheer(targetBall.parentNode);
 
     setTimeout(()=>{
       round++;
@@ -439,8 +498,13 @@ function GameShape(stage){
 
     const targetArea = document.createElement('div');
     targetArea.className = 'target-area target-shape';
+    const plate = document.createElement('div');
+    plate.className = 'target-plate';
     // シルエット枠（薄いグレー）
-    targetArea.appendChild(shapeSvg(target, 'rgba(74,63,53,0.18)'));
+    const sil = shapeSvg(target, 'rgba(74,63,53,0.18)');
+    sil.classList.add('target-shape-svg');
+    plate.appendChild(sil);
+    targetArea.appendChild(plate);
     stage.appendChild(targetArea);
 
     const choicesArea = document.createElement('div');
@@ -490,6 +554,9 @@ function GameShape(stage){
       r2.left + r2.width/2 - stageRect.left,
       r2.top + r2.height/2 - stageRect.top,
       18);
+
+    markDotDone(stage, round);
+    showCheer(targetArea.querySelector('.target-plate'));
 
     setTimeout(()=>{
       round++;
@@ -550,7 +617,8 @@ function GameCount(stage){
     const items = [];
     for(let i=0;i<count;i++){
       const span = document.createElement('span');
-      span.className = 'count-item';
+      span.className = 'count-item pop-in';
+      span.style.setProperty('--i', i);
       span.textContent = fruit;
       countStage.appendChild(span);
       items.push(span);
@@ -590,6 +658,9 @@ function GameCount(stage){
 
   function handleCorrect(tile, items){
     tile.classList.add('glow-correct');
+    markDotDone(stage, round);
+    // 出現アニメーションを外してから、順番に跳ねる（hop と衝突させない）
+    items.forEach(it => it.classList.remove('pop-in'));
     // 順番に跳ねながらポップ音
     items.forEach((it, i) => {
       const id = setTimeout(() => {
@@ -672,6 +743,19 @@ function GamePiano(stage){
       ripple.style.background = `radial-gradient(circle, ${shade(KEY_COLORS[(i+2)%8],30)} 0%, rgba(255,255,255,0) 70%)`;
       k.appendChild(ripple);
       setTimeout(()=>{ if(ripple.parentNode) ripple.parentNode.removeChild(ripple); }, 850);
+      // 音符が鍵盤の色でふわっと上がる（鍵盤が overflow:hidden なので stage に置く）
+      const sr = stage.getBoundingClientRect();
+      const note = document.createElement('span');
+      note.className = 'note-float';
+      note.textContent = rand(0,1) < 0.5 ? '♪' : '♫';
+      // 鍵盤と同じ色相を少し濃くして、黄色の鍵でも見えるようにする
+      note.style.color = shade(KEY_COLORS[i], -30);
+      note.style.left = (e.clientX - sr.left) + 'px';
+      note.style.top = (e.clientY - sr.top) + 'px';
+      note.style.setProperty('--nx', rand(-30,30).toFixed(1) + 'px');
+      note.style.setProperty('--nr', rand(-20,20).toFixed(1) + 'deg');
+      stage.appendChild(note);
+      setTimeout(()=>{ if(note.parentNode) note.parentNode.removeChild(note); }, 1150);
     });
     addListener(k, 'pointerup', e => { k.classList.remove('active'); });
     addListener(k, 'pointercancel', e => { k.classList.remove('active'); });

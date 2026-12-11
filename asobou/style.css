@@ -6,6 +6,8 @@
   --red:#FF6B6B;
   --orange:#FFA94D;
   --yellow:#FFD93D;
+  /* 明るい背景で読めるように濃くした黄色（文字用） */
+  --yellow-deep:#E0A500;
   --green:#6BCB77;
   --blue:#4D96FF;
   --purple:#B983FF;
@@ -69,6 +71,21 @@ button{
 @keyframes splashIn{from{opacity:0;transform:scale(.8);}to{opacity:1;transform:scale(1);}}
 @keyframes floaty{0%,100%{transform:translateY(0);}50%{transform:translateY(-12px);}}
 
+/* タイトルの文字ごとの色とゆっくり跳ねる動き（--i で時間差） */
+.ch{
+  display:inline-block;
+  color:var(--c,var(--ink));
+  text-shadow:0 2px 0 rgba(255,255,255,.6);
+  animation:charBob 2.4s ease-in-out infinite;
+  animation-delay:calc(var(--i,0) * 140ms);
+}
+.c-red{color:var(--red);}
+.c-orange{color:var(--orange);}
+.c-yellow{color:var(--yellow-deep);}
+.c-green{color:var(--green);}
+.c-blue{color:var(--blue);}
+@keyframes charBob{0%,100%{transform:translateY(0);}50%{transform:translateY(-6px);}}
+
 /* ===== トップバー ===== */
 .topbar{
   display:flex;align-items:center;justify-content:space-between;
@@ -77,7 +94,9 @@ button{
   z-index:10;
 }
 .topbar-spacer{flex:1;}
-.menu-title{font-size:32px;color:var(--ink);text-align:center;flex:1;}
+/* メニューの左側はミュートボタンと同じ幅にして、タイトルの幅を確保する */
+.topbar-spacer.menu-spacer{flex:0 0 64px;}
+.menu-title{font-size:32px;color:var(--ink);text-align:center;flex:1;white-space:nowrap;}
 .icon-btn{
   width:64px;height:64px;
   min-width:64px;min-height:64px;
@@ -116,14 +135,30 @@ button{
   gap:8px;
   min-width:88px;min-height:88px;
   padding:16px;
-  transition:transform 220ms ease;
-  animation:cardIn 400ms ease both;
+  transition:transform 280ms cubic-bezier(.34,1.56,.64,1);
+  /* backwards: 終了後の transform を残さない（:active の押し込みを効かせるため） */
+  animation:cardIn 400ms ease backwards;
 }
 .menu-card:nth-child(1){animation-delay:0ms;}
 .menu-card:nth-child(2){animation-delay:80ms;}
 .menu-card:nth-child(3){animation-delay:160ms;}
 .menu-card:nth-child(4){animation-delay:240ms;}
-.menu-card:active{transform:scale(.95);}
+/* 押すとぎゅっとつぶれ、離すとバネのように戻る */
+.menu-card:active{transform:scale(.92,.9);}
+/* 白い丸バッジの中で絵文字がふわふわ揺れる（開始タイミングをずらす） */
+.menu-badge{
+  width:128px;height:128px;
+  border-radius:50%;
+  background:rgba(255,255,255,.88);
+  box-shadow:0 6px 14px rgba(74,63,53,.12),inset 0 -5px 0 rgba(74,63,53,.05);
+  display:flex;align-items:center;justify-content:center;
+  animation:emojiFloat 3.2s ease-in-out infinite;
+}
+.menu-card:nth-child(1) .menu-badge{animation-delay:0s;}
+.menu-card:nth-child(2) .menu-badge{animation-delay:-0.8s;}
+.menu-card:nth-child(3) .menu-badge{animation-delay:-1.6s;}
+.menu-card:nth-child(4) .menu-badge{animation-delay:-2.4s;}
+@keyframes emojiFloat{0%,100%{transform:translateY(0) rotate(-2deg);}50%{transform:translateY(-8px) rotate(2deg);}}
 .menu-emoji{font-size:72px;line-height:1;}
 .menu-label{font-size:28px;color:var(--ink);}
 @keyframes cardIn{from{opacity:0;transform:translateY(20px) scale(.9);}to{opacity:1;transform:translateY(0) scale(1);}}
@@ -131,7 +166,8 @@ button{
 /* 横向き */
 @media (orientation:landscape){
   .menu-grid{grid-template-columns:1fr 1fr 1fr 1fr;grid-template-rows:1fr;}
-  .menu-emoji{font-size:64px;}
+  .menu-emoji{font-size:56px;}
+  .menu-badge{width:104px;height:104px;}
   .menu-label{font-size:24px;}
 }
 
@@ -152,7 +188,19 @@ button{
   padding:8px 16px 4px;
   min-height:35%;
 }
-.target-area svg{max-width:160px;max-height:160px;width:30vmin;height:30vmin;}
+/* お手本を載せる白いお皿（ペデスタル） */
+.target-plate{
+  position:relative;
+  display:flex;align-items:center;justify-content:center;
+  padding:clamp(12px,3.4vmin,20px);
+  border-radius:44px;
+  background:rgba(255,255,255,.8);
+  box-shadow:var(--shadow-lg),inset 0 -6px 0 rgba(74,63,53,.07);
+}
+.target-plate svg{
+  width:clamp(120px,42vmin,190px);height:clamp(120px,42vmin,190px);
+  overflow:visible;
+}
 
 /* 選択肢領域 */
 .choices-area{
@@ -247,6 +295,15 @@ button{
   display:inline-block;
   transition:transform 200ms ease;
 }
+/* 出現時に一つずつぽんと現れる（--i で時間差） */
+.count-item.pop-in{
+  animation:itemPop 340ms cubic-bezier(.34,1.56,.64,1) both;
+  animation-delay:calc(var(--i,0) * 130ms);
+}
+@keyframes itemPop{
+  0%{transform:scale(0);opacity:0;}
+  100%{transform:scale(1);opacity:1;}
+}
 @keyframes hopUp{
   0%,100%{transform:translateY(0);}
   40%{transform:translateY(-30px) scale(1.15);}
@@ -321,8 +378,85 @@ button{
   z-index:20;
 }
 .firework-message{
+  display:flex;flex-direction:column;align-items:center;gap:12px;
   font-size:64px;
   animation:popIn 600ms cubic-bezier(.34,1.56,.64,1) both;
+}
+/* クリアのごほうび: 大きな星とことば */
+.clear-star{
+  width:200px;height:200px;
+  animation:starWobble 1.8s ease-in-out 0.6s infinite;
+}
+.clear-star svg{width:100%;height:100%;display:block;filter:drop-shadow(0 6px 0 rgba(74,63,53,.12));}
+.clear-label{
+  font-size:34px;color:var(--ink);
+  background:#fff;
+  border-radius:999px;
+  padding:8px 24px;
+  box-shadow:var(--shadow);
+  white-space:nowrap;
+}
+@keyframes starWobble{0%,100%{transform:rotate(-4deg);}50%{transform:rotate(4deg);}}
+
+/* 紙吹雪（開始時に全部生成し、落ちたら DOM ごと消す） */
+.confetti-layer{
+  position:absolute;inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  z-index:19;
+}
+.confetti{
+  position:absolute;top:-24px;left:var(--cx,50%);
+  width:var(--cw,10px);height:var(--ch,10px);
+  background:var(--cc,#FF6B6B);
+  border-radius:var(--cr,50%);
+  animation:confettiFall var(--cd,1900ms) cubic-bezier(.25,.6,.5,1) var(--cdelay,0ms) both;
+  will-change:transform;
+}
+@keyframes confettiFall{
+  0%{transform:translate3d(0,0,0) rotate(0deg);}
+  100%{transform:translate3d(var(--cdx,0px),var(--cfall,800px),0) rotate(var(--crot,360deg));}
+}
+
+/* 鍵盤の音符（ふわっと上がって消える） */
+.note-float{
+  position:absolute;left:0;top:0;
+  font-size:56px;line-height:1;
+  pointer-events:none;
+  z-index:8;
+  text-shadow:0 0 4px #fff,0 0 8px rgba(255,255,255,.9);
+  animation:noteFloat 1100ms ease-out forwards;
+}
+@keyframes noteFloat{
+  0%{transform:translate(-50%,-50%) scale(.6) rotate(0deg);opacity:1;}
+  100%{transform:translate(calc(-50% + var(--nx,0px)),calc(-50% - 170px)) scale(1.15) rotate(var(--nr,0deg));opacity:0;}
+}
+
+/* 背景の泡（操作の邪魔をしない・半透明） */
+.bg-deco{
+  position:absolute;inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  z-index:0;
+}
+.bg-deco i{
+  position:absolute;left:var(--x,50%);top:var(--y,50%);
+  width:var(--s,60px);height:var(--s,60px);
+  border-radius:50%;
+  background:radial-gradient(circle at 32% 30%,rgba(255,255,255,.95) 0 14%,var(--c,#fff) 46%,transparent 72%);
+  opacity:.22;
+  animation:bubbleDrift var(--t,9s) ease-in-out infinite;
+  animation-delay:var(--d,0s);
+}
+@keyframes bubbleDrift{0%,100%{transform:translateY(0);}50%{transform:translateY(-22px);}}
+
+/* 動きを減らす設定の人には、装飾のくり返しアニメーションを止める */
+@media (prefers-reduced-motion: reduce){
+  .splash-emoji,
+  .ch,
+  .menu-badge,
+  .bg-deco i,
+  .clear-star{animation:none !important;}
 }
 @keyframes popIn{
   0%{transform:scale(.2) rotate(-20deg);opacity:0;}
@@ -342,16 +476,20 @@ button{
   min-width:180px;min-height:88px;
   box-shadow:var(--shadow-lg);
   z-index:25;
-  animation:popIn 400ms ease both;
+  white-space:nowrap;
+  /* translateX を keyframes 側にも入れて、中央寄せが外れないようにする */
+  animation:againIn 400ms cubic-bezier(.34,1.56,.64,1) backwards;
   animation-delay:600ms;
+}
+@keyframes againIn{
+  0%{opacity:0;transform:translateX(-50%) scale(.2);}
+  100%{opacity:1;transform:translateX(-50%) scale(1);}
 }
 .again-btn:active{transform:translateX(-50%) scale(.95);}
 
 /* お手本ボール */
 .target-ball{
-  width:30vmin;height:30vmin;
-  max-width:160px;max-height:160px;
-  min-width:120px;min-height:120px;
+  width:clamp(120px,42vmin,190px);height:clamp(120px,42vmin,190px);
   border-radius:50%;
   box-shadow:var(--shadow-lg),inset -8px -8px 16px rgba(0,0,0,.12),inset 6px 6px 12px rgba(255,255,255,.35);
   animation:targetIn 360ms cubic-bezier(.34,1.56,.64,1);
@@ -359,8 +497,7 @@ button{
 @keyframes targetIn{from{opacity:0;transform:scale(.5);}to{opacity:1;transform:scale(1);}}
 
 /* お手本シルエット枠 */
-.target-shape svg{
-  width:100%;height:100%;
+.target-plate .target-shape-svg{
   animation:targetIn 360ms cubic-bezier(.34,1.56,.64,1);
 }
 
@@ -374,9 +511,47 @@ button{
   transition:background 220ms ease,transform 220ms ease;
 }
 .progress-dot.done{background:var(--green);transform:scale(1.15);}
+/* できた瞬間にぽんと跳ねる */
+@keyframes dotPop{
+  0%{transform:scale(1);}
+  45%{transform:scale(1.7);}
+  100%{transform:scale(1.15);}
+}
+.progress-dot.dot-pop{animation:dotPop 520ms cubic-bezier(.34,1.56,.64,1);}
+
+/* 正解のひとこと（「やったね！」など）。お皿の右上から出て消える */
+.cheer{
+  position:absolute;top:-6px;right:-14px;
+  z-index:6;
+  background:#fff;
+  color:var(--ink);
+  font-size:26px;
+  padding:8px 16px;
+  border-radius:24px;
+  box-shadow:var(--shadow-lg);
+  white-space:nowrap;
+  pointer-events:none;
+  animation:cheerPop 1100ms ease both;
+}
+@keyframes cheerPop{
+  0%{opacity:0;transform:scale(.3) translateY(10px);}
+  15%{opacity:1;transform:scale(1.12) translateY(0);}
+  25%{transform:scale(1);}
+  75%{opacity:1;transform:scale(1);}
+  100%{opacity:0;transform:translateY(-14px) scale(1);}
+}
 
 /* 横向きでの調整 */
 @media (orientation:landscape){
   .target-area{min-height:30%;}
-  .target-area svg,.target-ball,.target-shape{max-width:120px;max-height:120px;}
+  .target-area svg,.target-ball{width:clamp(96px,34vmin,120px);height:clamp(96px,34vmin,120px);}
+}
+
+/* 横向き: 選択肢を一列に並べ、お手本と合わせて高さに収める */
+@media (orientation:landscape){
+  .choices-area{padding:8px 16px;}
+  .choices-grid{max-width:600px;gap:12px;}
+  .choices-grid.cols-3{grid-template-columns:repeat(6,minmax(0,1fr));}
+  .choices-grid.cols-5{grid-template-columns:repeat(5,minmax(0,1fr));}
+  .color-ball,.shape-tile,.number-tile{min-width:0;min-height:0;}
 }
