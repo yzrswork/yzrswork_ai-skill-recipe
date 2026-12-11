@@ -1,4 +1,4 @@
-const CACHE = 'yapps-virus-busters-v2';
+const CACHE = 'yapps-virus-busters-v3';
 const ASSETS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (e) => {

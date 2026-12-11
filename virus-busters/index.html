@@ -28,13 +28,12 @@
   }
   canvas{
     display:block; width:100%; height:100%;
-    image-rendering:pixelated; image-rendering:crisp-edges;
     touch-action:none;
   }
   /* DOM overlay menus, drawn in terracotta style over the canvas */
   .screen{
     position:absolute; inset:0; display:none;
-    flex-direction:column; padding:5% 6%;
+    flex-direction:column; padding:max(5%, calc(env(safe-area-inset-top, 0px) + 46px)) 6% 5%;
     background:rgba(28,21,15,.0); color:var(--paper);
     overflow-y:auto; -webkit-overflow-scrolling:touch;
   }
@@ -96,8 +95,13 @@
   .coinrow{ text-align:right; color:var(--gold); font-weight:700; font-size:15px; margin-bottom:6px;}
   .dexname{ color:var(--gold); font-weight:700; font-size:16px;}
   .dexflv{ color:#cba; font-size:12px; line-height:1.6; margin-top:4px;}
-  .toprow{ display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;}
-  .pixframe{ width:64px; height:64px; image-rendering:pixelated; background:#1a0f06; border:2px solid #4a3018; border-radius:6px;}
+  .toprow{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;}
+  .toprow .btn{ width:auto; margin:0; flex:0 0 auto; }
+  .toprow .dexname{ white-space:nowrap; }
+  #scr-title, #scr-result, #scr-pause{ padding-top:5%; }
+  #scr-pause{ background:rgba(8,5,10,.55); z-index:5; }
+  .stagecell.now{ box-shadow:0 0 0 2px var(--gold), 0 0 14px rgba(224,168,90,.55); }
+  .pixframe{ width:72px; height:72px; background:radial-gradient(circle at 40% 35%, #3a2417, #1a0f06); border:2px solid #4a3018; border-radius:8px;}
   #rotate{ position:absolute; inset:0; display:none; align-items:center; justify-content:center;
     background:#1a120c; color:var(--gold); font-size:18px; text-align:center; z-index:50; padding:20px;}
 </style>
@@ -106,7 +110,6 @@
 <link rel="apple-touch-icon" href="../icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script>if('serviceWorker'in navigator){addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}</script>
-<script async src="../analytics.js"></script>
 </head>
 <body>
 <div id="stage-wrap">
@@ -183,6 +186,15 @@
     <div style="flex:1"></div>
   </div>
 
+  <!-- PAUSE -->
+  <div class="screen" id="scr-pause">
+    <div style="flex:1"></div>
+    <div class="panel center"><h1 class="title" style="font-size:30px">一時停止</h1></div>
+    <button class="btn" id="btn-resume">▶ つづける</button>
+    <button class="btn sec" id="btn-quit">タイトルへ</button>
+    <div style="flex:1"></div>
+  </div>
+
   <div id="rotate">📱<br>縦向きにしてプレイしてください</div>
 </div>
 
@@ -194,8 +206,7 @@
 const VW = 270, VH = 480;           // internal pixel resolution (SNES-ish)
 const cv = document.getElementById('game');
 const ctx = cv.getContext('2d');
-cv.width = VW; cv.height = VH;
-ctx.imageSmoothingEnabled = false;
+cv.width = VW; cv.height = VH;   // 実解像度は fitCanvas() が端末に合わせて上げる
 
 //---------------- Save data ----------------
 const SAVE_KEY = 'virusbusters-v1';
@@ -563,8 +574,8 @@ const G = {
   bullets:[], beams:[], enemies:[], gates:[], containers:[], items:[], pops:[], particles:[],
   spawnTimer:0, midbossSpawned:false, bossSpawned:false, boss:null, bossDefeated:false,
   coinsEarned:0, killCount:0,
-  shake:0, flash:0,
-  state:'playing', // playing | win | lose
+  shake:0, flash:0, rings:[],
+  state:'playing', // playing | win | lose | paused
 };
 
 function curStage(){ return STAGES[G.stageIdx]; }
@@ -621,7 +632,7 @@ function renderSelect(){
   for(let i=0;i<20;i++){
     const cell=document.createElement('div');
     const unlocked = i<=clearedUpTo;
-    cell.className='stagecell'+(unlocked?'':' lock');
+    cell.className='stagecell'+(unlocked?'':' lock')+(i===clearedUpTo?' now':'');
     const isClear = i<clearedUpTo;
     cell.innerHTML=`<div>${i+1}</div><div class="st">${STAGES[i].name}</div>`+
       (isClear?'<div class="clr">★クリア</div>':'');
@@ -643,8 +654,7 @@ function renderDex(){
     cell.className='cell'+(kills>0?' found':'');
     if(kills>0){
       const cc=document.createElement('canvas');
-      cc.width=sp.sprite.width; cc.height=sp.sprite.height;
-      cc.getContext('2d').drawImage(sp.sprite,0,0);
+      cc.width=cc.height=96; paintDex(cc, sp);
       cell.appendChild(cc);
       const kc=document.createElement('div'); kc.className='kc'; kc.textContent=kills; cell.appendChild(kc);
       cell.onclick=()=>showDexDetail(sp);
@@ -659,10 +669,7 @@ function renderDex(){
 function showDexDetail(sp){
   const d=document.getElementById('dexdetail'); d.style.display='block';
   const big=document.getElementById('dexbig');
-  const bc=big.getContext('2d'); bc.imageSmoothingEnabled=false;
-  bc.clearRect(0,0,big.width,big.height);
-  const s=Math.floor(big.width/sp.sprite.width);
-  bc.drawImage(sp.sprite,0,0,sp.sprite.width,sp.sprite.height,0,0,sp.sprite.width*s,sp.sprite.height*s);
+  big.width=big.height=192; paintDex(big, sp);
   document.getElementById('dexdname').textContent=sp.name;
   const typeLabel = sp.type==='boss'?'ボス':sp.type==='midboss'?'中ボス':'ウィルス';
   document.getElementById('dexdtype').textContent=typeLabel+' / 撃破 '+(save.dex[sp.id]||0);
@@ -721,7 +728,7 @@ function startGame(idx, diff){
   G.scroll=0; G.length=st.length;
   G.fireCd=0;
   G.bullets.length=0; G.beams.length=0; G.enemies.length=0; G.gates.length=0;
-  G.containers.length=0; G.items.length=0; G.pops.length=0; G.particles.length=0;
+  G.containers.length=0; G.items.length=0; G.pops.length=0; G.particles.length=0; G.rings.length=0;
   G.spawnTimer=0; G.midbossSpawned=false; G.bossSpawned=false; G.boss=null; G.bossDefeated=false;
   G.coinsEarned=0; G.killCount=0; G.shake=0; G.flash=0;
   G.state='playing';
@@ -940,7 +947,7 @@ function hitEnemiesAt(x,y,r,dmg){
   return false;
 }
 function damageEnemy(e,dmg){
-  e.hp-=dmg;
+  e.hp-=dmg; e.hitT=1;
   if(e.hp<=0 && !e.dead){
     e.dead=true;
     killEnemy(e);
@@ -959,6 +966,8 @@ function killEnemy(e){
   // explosion
   for(let k=0;k<(e.isBoss?40:8);k++) spark(e.x+(Math.random()-0.5)*e.w, e.y+(Math.random()-0.5)*e.h, sp.body);
   G.shake = e.isBoss?10:2;
+  G.rings.push({x:e.x,y:e.y,r0:3,r1:e.isBoss?60:14,w:e.isBoss?5:2.5,life:e.isBoss?36:16,t:0,color:sp.body});
+  if(e.isBoss) G.rings.push({x:e.x,y:e.y,r0:6,r1:110,w:3,life:50,t:0,color:'#ffffff'});
   // remove
   const idx=G.enemies.indexOf(e); if(idx>=0)G.enemies.splice(idx,1);
   if(e.isBoss){
@@ -1025,6 +1034,7 @@ function updateGates(){
   }
 }
 function applyGate(g){
+  G.rings.push({x:G.x,y:VH-44,r0:8,r1:30,w:3,life:18,t:0,color:g.op==='*'?'#ffc23a':'#3ab8ff'});
   if(g.op==='*'){ G.people=Math.min(2000, Math.round(G.people*g.value)); }
   else { G.people=Math.min(2000, G.people + g.value); }
   Audio2.sfx.gate();
@@ -1054,6 +1064,7 @@ function updateContainers(){
       // drop
       dropItem(c.x,c.y,c.drop); Audio2.sfx.crush();
       for(let k=0;k<12;k++) spark(c.x+(Math.random()-0.5)*12,c.y,'#c98f3a');
+      G.rings.push({x:c.x,y:c.y,r0:3,r1:18,w:2.5,life:16,t:0,color:'#ffb040'});
       G.shake=3; G.containers.splice(i,1); continue;
     }
     if(c.y>VH+20){ G.containers.splice(i,1); continue; }
@@ -1156,158 +1167,433 @@ function showResult(win){
 }
 
 //=================================================================
-// Rendering
+// Rendering（2026-12 パワーアップ版）
+// 論理座標は 270x480 のまま。キャンバスの実解像度だけを端末に合わせて上げ、
+// ウィルスや白血球はベクターで描いて画面ごとにキャッシュする。当たり判定とバランスは変えない。
 //=================================================================
+let RS = 1;                        // 論理1単位あたりの実ピクセル
+const ART = new Map();             // 描いた絵のキャッシュ（解像度が変わったら作り直す）
+function fitCanvas(){
+  const r = cv.getBoundingClientRect();
+  const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+  const k = Math.max(1, Math.min(4, (r.width || VW) * dpr / VW));
+  if (Math.abs(k - RS) < 0.01 && cv.width === Math.round(VW * k)) return;
+  RS = k; cv.width = Math.round(VW * k); cv.height = Math.round(VH * k);
+  ART.clear();
+}
+window.addEventListener('resize', fitCanvas);
+
+// 色の小道具
+function hexRgb(h){ h=h.replace('#',''); if(h.length===3) h=h.split('').map(c=>c+c).join(''); const n=parseInt(h,16); return [n>>16&255,n>>8&255,n&255]; }
+function mixHex(a,b,t){ const A=hexRgb(a),B=hexRgb(b); return 'rgb('+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')+')'; }
+function rgba(h,a){ const c=hexRgb(h); return 'rgba('+c[0]+','+c[1]+','+c[2]+','+a+')'; }
+function offscreen(w,h){ const c=document.createElement('canvas'); c.width=Math.max(1,Math.ceil(w)); c.height=Math.max(1,Math.ceil(h)); return c; }
+function cached(key, make){ let c=ART.get(key); if(!c){ c=make(); ART.set(key,c); } return c; }
+
+// 光の玉（加算で重ねる）
+function glow(color){
+  return cached('glow'+color, ()=>{
+    const s=Math.ceil(32*RS), c=offscreen(s,s), g=c.getContext('2d');
+    const gr=g.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);
+    gr.addColorStop(0,rgba(color,1)); gr.addColorStop(0.35,rgba(color,0.45)); gr.addColorStop(1,rgba(color,0));
+    g.fillStyle=gr; g.fillRect(0,0,s,s); return c;
+  });
+}
+function drawGlow(color,x,y,r,a){
+  ctx.globalAlpha=a; ctx.drawImage(glow(color), x-r, y-r, r*2, r*2); ctx.globalAlpha=1;
+}
+
+// ---------- ウィルスの絵（種ごとにベクターで描く） ----------
+// shapeIdx: 0 棘玉 / 1 丸 / 2 ブロブ / 3 王冠 / 4 棒。ボスと中ボスは大きな塊に顔と角。
+function paintVirus(g, sp, D){
+  const c=D/2, boss=sp.type!=='minion';
+  const R = D*(boss?0.36:0.30);
+  const body=sp.body, dark=sp.dark;
+  const lite=mixHex(body,'#ffffff',0.45), deep=mixHex(dark,'#000000',0.35);
+  const ol=Math.max(1, D*0.035);
+  g.lineJoin='round'; g.lineCap='round';
+  const sphere=(path)=>{
+    const gr=g.createRadialGradient(c-R*0.35,c-R*0.4,R*0.1,c,c,R*1.15);
+    gr.addColorStop(0,lite); gr.addColorStop(0.45,body); gr.addColorStop(1,dark);
+    g.fillStyle=gr; path(); g.fill();
+    g.strokeStyle=deep; g.lineWidth=ol; path(); g.stroke();
+  };
+  const circ=(x,y,r)=>()=>{ g.beginPath(); g.arc(x,y,r,0,Math.PI*2); };
+  if(boss){
+    // 角（ボスは金の冠）
+    const horns = sp.type==='boss' ? 5 : 3;
+    for(let i=0;i<horns;i++){
+      const a=-Math.PI/2+(i-(horns-1)/2)*0.42;
+      const bx=c+Math.cos(a)*R*0.82, by=c+Math.sin(a)*R*0.82, tx=c+Math.cos(a)*R*1.42, ty=c+Math.sin(a)*R*1.42;
+      g.beginPath(); g.moveTo(bx+Math.cos(a+1.6)*R*0.16, by+Math.sin(a+1.6)*R*0.16); g.lineTo(tx,ty); g.lineTo(bx+Math.cos(a-1.6)*R*0.16, by+Math.sin(a-1.6)*R*0.16); g.closePath();
+      g.fillStyle = sp.type==='boss' ? '#f4c84a' : dark; g.fill(); g.strokeStyle=deep; g.lineWidth=ol; g.stroke();
+    }
+    // こぶのある体
+    const lump=()=>{ g.beginPath(); for(let i=0;i<=48;i++){ const a=i/48*Math.PI*2, r=R*(1+0.07*Math.sin(a*5+sp.id)+0.04*Math.sin(a*9)); const x=c+Math.cos(a)*r, y=c+Math.sin(a)*r*0.94; i?g.lineTo(x,y):g.moveTo(x,y);} g.closePath(); };
+    sphere(lump);
+    // 斑点
+    g.fillStyle=rgba('#000000',0.12);
+    for(let i=0;i<6;i++){ const a=i*1.7+sp.id, rr=R*(0.35+0.4*((i*37)%10)/10); g.beginPath(); g.arc(c+Math.cos(a)*rr, c+Math.sin(a)*rr*0.9, R*0.09, 0, Math.PI*2); g.fill(); }
+    // 顔: 怒り目と牙の口
+    const ey=c-R*0.12, ex=R*0.36, er=R*0.2;
+    for(const s of [-1,1]){
+      g.fillStyle='#fff'; g.beginPath(); g.ellipse(c+s*ex,ey,er,er*1.1,0,0,Math.PI*2); g.fill(); g.strokeStyle=deep; g.lineWidth=ol*0.8; g.stroke();
+      g.fillStyle='#1a0d08'; g.beginPath(); g.arc(c+s*ex*0.92,ey+er*0.2,er*0.5,0,Math.PI*2); g.fill();
+      g.fillStyle='#fff'; g.beginPath(); g.arc(c+s*ex*0.92-er*0.18,ey,er*0.16,0,Math.PI*2); g.fill();
+      g.strokeStyle=deep; g.lineWidth=ol*1.6; g.beginPath(); g.moveTo(c+s*(ex+er*1.1),ey-er*1.3); g.lineTo(c+s*(ex-er*0.9),ey-er*0.75); g.stroke();
+    }
+    g.fillStyle='#3a0d0a'; g.beginPath(); g.ellipse(c,c+R*0.42,R*0.42,R*0.18,0,0,Math.PI*2); g.fill();
+    g.fillStyle='#fff';
+    for(const s of [-1,1]){ g.beginPath(); g.moveTo(c+s*R*0.28,c+R*0.27); g.lineTo(c+s*R*0.18,c+R*0.45); g.lineTo(c+s*R*0.08,c+R*0.27); g.closePath(); g.fill(); }
+    return;
+  }
+  const s=sp.shapeIdx;
+  if(s===0 || s===3){
+    // 棘（0）と、先が丸い王冠の棘（3）
+    const n = s===0 ? 10 : 12;
+    for(let i=0;i<n;i++){
+      const a=i/n*Math.PI*2+sp.id*0.3, x0=c+Math.cos(a)*R*0.8, y0=c+Math.sin(a)*R*0.8, x1=c+Math.cos(a)*R*1.45, y1=c+Math.sin(a)*R*1.45;
+      g.strokeStyle=deep; g.lineWidth=ol*2.6; g.beginPath(); g.moveTo(x0,y0); g.lineTo(x1,y1); g.stroke();
+      g.strokeStyle=dark; g.lineWidth=ol*1.2; g.beginPath(); g.moveTo(x0,y0); g.lineTo(x1,y1); g.stroke();
+      const kr = s===0 ? R*0.13 : R*0.2;
+      g.fillStyle = s===0 ? body : lite; g.beginPath(); g.arc(x1,y1,kr,0,Math.PI*2); g.fill(); g.strokeStyle=deep; g.lineWidth=ol; g.stroke();
+    }
+    sphere(circ(c,c,R));
+  } else if(s===1){
+    // 丸: 膜のつぶつぶと帯
+    for(let i=0;i<14;i++){ const a=i/14*Math.PI*2; g.fillStyle=dark; g.beginPath(); g.arc(c+Math.cos(a)*R*1.02,c+Math.sin(a)*R*1.02,R*0.17,0,Math.PI*2); g.fill(); }
+    sphere(circ(c,c,R));
+    g.strokeStyle=rgba('#ffffff',0.35); g.lineWidth=R*0.12; g.beginPath(); g.ellipse(c,c+R*0.1,R*0.8,R*0.32,0,0.15*Math.PI,0.85*Math.PI); g.stroke();
+  } else if(s===2){
+    // ブロブ: ゆがんだ塊と短い仮足
+    const blob=()=>{ g.beginPath(); for(let i=0;i<=40;i++){ const a=i/40*Math.PI*2, r=R*(1.05+0.16*Math.sin(a*3+sp.id)+0.06*Math.sin(a*7)); const x=c+Math.cos(a)*r, y=c+Math.sin(a)*r; i?g.lineTo(x,y):g.moveTo(x,y);} g.closePath(); };
+    sphere(blob);
+    g.fillStyle=rgba('#ffffff',0.22); for(let i=0;i<4;i++){ const a=i*1.9+sp.id; g.beginPath(); g.arc(c+Math.cos(a)*R*0.5,c+Math.sin(a)*R*0.5,R*0.12,0,Math.PI*2); g.fill(); }
+  } else {
+    // 棒: カプセルの体と尾の繊維
+    const w=R*0.62, h=R*1.25;
+    g.strokeStyle=deep; g.lineWidth=ol;
+    for(const dx of [-0.4,0,0.4]){ g.beginPath(); g.moveTo(c+dx*w,c+h*0.8); g.quadraticCurveTo(c+dx*w*2.2,c+h*1.2,c+dx*w*1.4,c+h*1.45); g.stroke(); }
+    const cap=()=>{ g.beginPath(); g.moveTo(c-w,c-h+w); g.arc(c,c-h+w,w,Math.PI,0); g.lineTo(c+w,c+h-w); g.arc(c,c+h-w,w,0,Math.PI); g.closePath(); };
+    sphere(cap);
+    g.strokeStyle=rgba('#000000',0.18); g.lineWidth=ol;
+    for(let i=1;i<4;i++){ const y=c-h+w*0.6+i*(h*2-w*1.2)/4; g.beginPath(); g.moveTo(c-w*0.85,y); g.quadraticCurveTo(c,y+w*0.3,c+w*0.85,y); g.stroke(); }
+  }
+  // 小さな怒り目（全種共通の顔。焦点はここ）
+  const ey=c-R*0.05, ex=R*0.34, er=R*0.21;
+  for(const sd of [-1,1]){
+    g.fillStyle='#fff'; g.beginPath(); g.arc(c+sd*ex,ey,er,0,Math.PI*2); g.fill(); g.strokeStyle=deep; g.lineWidth=ol*0.7; g.stroke();
+    g.fillStyle='#120a06'; g.beginPath(); g.arc(c+sd*ex*0.85,ey+er*0.15,er*0.55,0,Math.PI*2); g.fill();
+    g.strokeStyle=deep; g.lineWidth=ol*1.3; g.beginPath(); g.moveTo(c+sd*(ex+er*1.1),ey-er*1.25); g.lineTo(c+sd*(ex-er*0.8),ey-er*0.7); g.stroke();
+  }
+  // つや
+  g.fillStyle=rgba('#ffffff',0.55); g.beginPath(); g.ellipse(c-R*0.42,c-R*0.5,R*0.22,R*0.13,-0.6,0,Math.PI*2); g.fill();
+}
+// 論理サイズ（直径）: 雑魚 16、ボス 46
+function virusSize(sp){ return sp.type==='minion' ? 16 : 46; }
+function virusArt(sp){
+  return cached('v'+sp.id, ()=>{ const D=virusSize(sp)*RS, c=offscreen(D,D); paintVirus(c.getContext('2d'), sp, D); return c; });
+}
+function virusFlash(sp){
+  return cached('vf'+sp.id, ()=>{ const a=virusArt(sp), c=offscreen(a.width,a.height), g=c.getContext('2d');
+    g.drawImage(a,0,0); g.globalCompositeOperation='source-in'; g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); return c; });
+}
+// 図鑑用（DOM のキャンバスへ描く）
+function paintDex(canvas, sp){
+  const g=canvas.getContext('2d'); g.clearRect(0,0,canvas.width,canvas.height);
+  g.save(); paintVirus(g, sp, Math.min(canvas.width,canvas.height)); g.restore();
+}
+
+// ---------- 白血球（自分の群れ） ----------
+function cellArt(){
+  return cached('cell', ()=>{
+    const D=12*RS, c=offscreen(D,D), g=c.getContext('2d'), r=D*0.42, m=D/2;
+    const gr=g.createRadialGradient(m-r*0.35,m-r*0.4,r*0.1,m,m,r);
+    gr.addColorStop(0,'#ffffff'); gr.addColorStop(0.7,'#eef3fb'); gr.addColorStop(1,'#b9c8e0');
+    g.fillStyle=gr; g.beginPath(); g.arc(m,m,r,0,Math.PI*2); g.fill();
+    g.strokeStyle='#7f93b8'; g.lineWidth=Math.max(1,D*0.06); g.stroke();
+    // 分かれた核（好中球らしさ）
+    g.fillStyle='rgba(122,104,196,0.55)';
+    for(const [dx,dy] of [[-0.28,0.05],[0.02,-0.18],[0.3,0.08]]){ g.beginPath(); g.arc(m+dx*r*1.3,m+dy*r*1.3,r*0.26,0,Math.PI*2); g.fill(); }
+    g.fillStyle='rgba(255,255,255,0.9)'; g.beginPath(); g.arc(m-r*0.4,m-r*0.45,r*0.18,0,Math.PI*2); g.fill();
+    return c;
+  });
+}
+
+// ---------- 背景: 血管のトンネル ----------
+function drawTunnel(st, scroll, time){
+  const fg=st.fg, bg=st.bg;
+  const gr=ctx.createLinearGradient(0,0,0,VH);
+  gr.addColorStop(0,mixHex(fg,'#000000',0.1)); gr.addColorStop(0.55,mixHex(fg,'#000000',0.45)); gr.addColorStop(1,'#07050a');
+  ctx.fillStyle=gr; ctx.fillRect(-10,-10,VW+20,VH+20);
+  // 管の奥の明るさ
+  const lg=ctx.createRadialGradient(VW/2,VH*0.25,10,VW/2,VH*0.3,VW*0.9);
+  lg.addColorStop(0,rgba(bg,0.22)); lg.addColorStop(1,rgba(bg,0));
+  ctx.fillStyle=lg; ctx.fillRect(0,0,VW,VH);
+  // 漂う赤血球（奥ほどゆっくり、ぼんやり）
+  for(let i=0;i<14;i++){
+    const depth=0.35+((i*53)%10)/16, sp2=0.25+depth*0.55;
+    const x=((i*97)%VW) + Math.sin(time*0.4+i)*6;
+    const y=((i*181 + scroll*sp2) % (VH+80)) - 40;
+    const r=5+depth*6;
+    ctx.globalAlpha=0.12+depth*0.16;
+    ctx.fillStyle=mixHex(bg,'#c0303a',0.55);
+    ctx.beginPath(); ctx.ellipse(x,y,r,r*0.62,i,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle=mixHex(fg,'#000000',0.2);
+    ctx.beginPath(); ctx.ellipse(x,y,r*0.45,r*0.26,i,0,Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  // 流れの筋
+  ctx.strokeStyle=rgba(bg,0.06); ctx.lineWidth=1;
+  for(let i=0;i<6;i++){ const x=40+i*38, off=(scroll*1.6+i*70)%(VH+80)-40; ctx.beginPath(); ctx.moveTo(x,off); ctx.lineTo(x,off+26); ctx.stroke(); }
+  // 両側の壁（波打つ管の壁）
+  for(const side of [0,1]){
+    ctx.beginPath();
+    const X=side? VW : 0, dir=side? -1 : 1;
+    ctx.moveTo(X,-10);
+    for(let y=-10;y<=VH+10;y+=8){
+      const w=22+6*Math.sin((y+scroll)*0.035+side*2)+3*Math.sin((y+scroll)*0.11+side);
+      ctx.lineTo(X+dir*w,y);
+    }
+    ctx.lineTo(X,VH+10); ctx.closePath();
+    const wg=ctx.createLinearGradient(side?VW:0,0,side?VW-34:34,0);
+    wg.addColorStop(0,mixHex(fg,'#000000',0.55)); wg.addColorStop(0.8,mixHex(fg,'#5a1010',0.35)); wg.addColorStop(1,mixHex(bg,fg,0.5));
+    ctx.fillStyle=wg; ctx.fill();
+    ctx.strokeStyle=rgba(bg,0.35); ctx.lineWidth=1.2; ctx.stroke();
+  }
+}
+
+// ---------- ゲーム画面 ----------
+let shownPeople=0, peopleBump=0, vtime=0;
 function render(){
-  if(scene!=='game'){ return; }
+  fitCanvas();
+  vtime=performance.now()/1000;
+  ctx.setTransform(RS,0,0,RS,0,0);
+  ctx.imageSmoothingEnabled=true;
+  if(scene==='game' || scene==='result'){
+    drawGame();
+    if(scene==='result'){ ctx.fillStyle='rgba(8,5,10,0.55)'; ctx.fillRect(0,0,VW,VH); }
+  } else {
+    drawAttract();
+  }
+}
+function drawGame(){
   const st=curStage();
   ctx.save();
   if(G.shake>0.5){ ctx.translate((Math.random()-0.5)*G.shake,(Math.random()-0.5)*G.shake); }
-  // background gradient (体内テーマ)
-  const grad=ctx.createLinearGradient(0,0,0,VH);
-  grad.addColorStop(0,st.fg); grad.addColorStop(1,'#0d0a07');
-  ctx.fillStyle=grad; ctx.fillRect(-10,-10,VW+20,VH+20);
-  // moving "course" texture lines
-  ctx.strokeStyle='rgba(255,255,255,0.05)'; ctx.lineWidth=1;
-  const off=(G.scroll*1.0)%30;
-  for(let y=-30+off;y<VH;y+=30){ ctx.beginPath(); ctx.moveTo(40,y); ctx.lineTo(40,y+14); ctx.moveTo(VW-40,y); ctx.lineTo(VW-40,y+14); ctx.stroke(); }
-  // side walls
-  ctx.fillStyle='rgba(20,12,6,0.55)'; ctx.fillRect(0,0,28,VH); ctx.fillRect(VW-28,0,28,VH);
-
-  // gates
-  for(const g of G.gates){ drawGate(g); }
-  // containers
-  for(const c of G.containers){ drawContainer(c); }
-  // items
-  for(const it of G.items){ drawItem(it); }
-  // enemies
-  for(const e of G.enemies){ drawEnemy(e); }
-  // beams (under bullets)
-  for(const bm of G.beams){ drawBeam(bm); }
-  // bullets
-  for(const b of G.bullets){ drawBullet(b); }
-  // particles
-  for(const p of G.particles){
-    ctx.globalAlpha=Math.max(0,Math.min(1,(p.life||10)/18));
-    ctx.fillStyle=p.color||'#fff';
-    ctx.fillRect(p.x-(p.r||1.5),p.y-(p.r||1.5),(p.r||1.5)*2,(p.r||1.5)*2);
-    ctx.globalAlpha=1;
+  drawTunnel(st, G.scroll, vtime);
+  for(const g of G.gates) drawGate(g);
+  for(const c of G.containers) drawContainer(c);
+  for(const it of G.items) drawItem(it);
+  for(const e of G.enemies) drawEnemy(e);
+  // 加算の層: ビーム、弾、火花、衝撃波
+  ctx.globalCompositeOperation='lighter';
+  for(const bm of G.beams) drawBeam(bm);
+  for(const b of G.bullets) drawBullet(b);
+  for(const p of G.particles){ if(!p.enemy) drawSpark(p); }
+  for(let i=G.rings.length-1;i>=0;i--){
+    const r=G.rings[i]; r.t+=1;
+    const k=r.t/r.life; if(k>=1){ G.rings.splice(i,1); continue; }
+    ctx.globalAlpha=(1-k)*0.8; ctx.strokeStyle=r.color; ctx.lineWidth=r.w*(1-k)+0.5;
+    ctx.beginPath(); ctx.arc(r.x,r.y,r.r0+r.r1*(1-(1-k)*(1-k)),0,Math.PI*2); ctx.stroke();
   }
-  // crowd
+  ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+  // 敵の弾は加算にしない（危ないものは暗い芯で見せる）
+  for(const p of G.particles){ if(p.enemy) drawEnemyShot(p); }
   drawCrowd();
-  // pops
-  for(const p of G.pops){
-    ctx.globalAlpha=Math.max(0,p.life/40);
-    ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
-    ctx.fillStyle='#000'; ctx.fillText(p.text,p.x+1,p.y+1);
-    ctx.fillStyle=p.color; ctx.fillText(p.text,p.x,p.y);
-    ctx.globalAlpha=1;
-  }
-
-  // damage flash
-  if(G.flash>0){ ctx.fillStyle='rgba(255,40,40,'+G.flash*0.4+')'; ctx.fillRect(-10,-10,VW+20,VH+20); }
+  for(const p of G.pops) drawPop(p);
+  if(G.flash>0){ const vg=ctx.createRadialGradient(VW/2,VH/2,VH*0.25,VW/2,VH/2,VH*0.75); vg.addColorStop(0,'rgba(255,40,40,0)'); vg.addColorStop(1,'rgba(255,30,30,'+(G.flash*0.9)+')'); ctx.fillStyle=vg; ctx.fillRect(-10,-10,VW+20,VH+20); }
   ctx.restore();
-
   drawHUD();
 }
 function drawBullet(b){
-  ctx.fillStyle=b.glow; ctx.globalAlpha=0.5;
-  ctx.fillRect(b.x-b.r-1,b.y-b.r-1,(b.r+1)*2,(b.r+1)*2);
-  ctx.globalAlpha=1; ctx.fillStyle=b.color;
-  ctx.fillRect(b.x-b.r,b.y-b.r,b.r*2,b.r*2);
+  drawGlow(b.glow, b.x, b.y, 9, 0.55);
+  const len=7, nx=b.vx/6, ny=b.vy/6;
+  ctx.strokeStyle=b.color; ctx.lineWidth=b.r*1.5; ctx.lineCap='round';
+  ctx.globalAlpha=0.5; ctx.beginPath(); ctx.moveTo(b.x,b.y); ctx.lineTo(b.x-nx*len*1.8,b.y-ny*len*1.8); ctx.stroke();
+  ctx.globalAlpha=1; ctx.strokeStyle='#fff8e8'; ctx.lineWidth=b.r*0.9; ctx.beginPath(); ctx.moveTo(b.x,b.y); ctx.lineTo(b.x-nx*len,b.y-ny*len); ctx.stroke();
 }
 function drawBeam(bm){
-  const top=70;
-  ctx.globalAlpha=0.35; ctx.fillStyle=bm.glow;
-  ctx.fillRect(bm.x-bm.w/2-2, top, bm.w+4, VH-46-top);
-  ctx.globalAlpha=0.9; ctx.fillStyle=bm.color;
-  ctx.fillRect(bm.x-bm.w/2, top, bm.w, VH-46-top);
-  ctx.globalAlpha=1;
+  const top=56, bot=VH-46, fl=0.85+0.15*Math.sin(vtime*40+bm.x);
+  const w=bm.w*fl;
+  const gg=ctx.createLinearGradient(bm.x-w*2,0,bm.x+w*2,0);
+  gg.addColorStop(0,rgba(bm.glow,0)); gg.addColorStop(0.5,rgba(bm.glow,0.55)); gg.addColorStop(1,rgba(bm.glow,0));
+  ctx.fillStyle=gg; ctx.fillRect(bm.x-w*2,top,w*4,bot-top);
+  ctx.fillStyle=rgba(bm.color,0.9); ctx.fillRect(bm.x-w/2,top,w,bot-top);
+  ctx.fillStyle='rgba(255,255,255,0.9)'; ctx.fillRect(bm.x-w*0.18,top,w*0.36,bot-top);
+  drawGlow(bm.glow, bm.x, top, w*2.2, 0.8);
+  drawGlow(bm.glow, bm.x, bot, w*1.8, 0.7);
+}
+function drawSpark(p){
+  const a=Math.max(0,Math.min(1,(p.life||10)/18)), r=(p.r||1.5)*(0.6+a*1.4);
+  drawGlow(p.color||'#ffffff', p.x, p.y, r*2.4, a*0.9);
+}
+function drawEnemyShot(p){
+  const t=vtime*8+p.x;
+  drawGlow('#ff5040', p.x, p.y, 8, 0.35+0.15*Math.sin(t));
+  ctx.fillStyle=p.color; ctx.beginPath(); ctx.arc(p.x,p.y,p.r+0.6,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='#ff9a80'; ctx.lineWidth=1; ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(p.x-p.r*0.35,p.y-p.r*0.35,p.r*0.3,0,Math.PI*2); ctx.fill();
 }
 function drawEnemy(e){
   const sp=SPECIES[e.id];
-  let s=1;
-  if(e.isBoss){ s=2; }
-  const w=sp.sprite.width*s, h=sp.sprite.height*s;
-  ctx.drawImage(sp.sprite, Math.round(e.x-w/2), Math.round(e.y-h/2), w, h);
-  // hp bar for tough/boss
-  if(e.isBoss){
-    const bw=VW-60; const ratio=Math.max(0,e.hp/e.maxHp);
-    ctx.fillStyle='#000'; ctx.fillRect(30,8,bw,8);
-    ctx.fillStyle=e.isMid?'#d0a83a':'#d0563a'; ctx.fillRect(30,8,bw*ratio,8);
-    ctx.strokeStyle='#fff'; ctx.lineWidth=1; ctx.strokeRect(30,8,bw,8);
-    ctx.font='bold 9px sans-serif'; ctx.textAlign='center'; ctx.fillStyle='#fff';
-    ctx.fillText(sp.name+(e.isMid?'（中ボス）':'（ボス）'),VW/2,24);
-  } else if(e.hp<e.maxHp){
-    ctx.fillStyle='#000'; ctx.fillRect(e.x-7,e.y-h/2-3,14,2);
-    ctx.fillStyle='#7ec77e'; ctx.fillRect(e.x-7,e.y-h/2-3,14*(e.hp/e.maxHp),2);
+  const D=virusSize(sp), art=virusArt(sp);
+  const pulse=1+0.06*Math.sin(e.t*4), rot=(sp.shapeIdx===0||sp.shapeIdx===3)&&!e.isBoss ? e.t*0.35 : Math.sin(e.t*0.8)*0.06;
+  ctx.save(); ctx.translate(e.x,e.y); ctx.rotate(rot); ctx.scale(1/pulse,pulse);
+  if(e.isBoss){ drawGlow(sp.body, 0, 0, D*0.9, 0.25); }
+  ctx.drawImage(art,-D/2,-D/2,D,D);
+  if(e.hitT>0.02){ ctx.globalAlpha=Math.min(0.85,e.hitT); ctx.drawImage(virusFlash(sp),-D/2,-D/2,D,D); ctx.globalAlpha=1; }
+  ctx.restore();
+  e.hitT=Math.max(0,(e.hitT||0)-0.12);
+  if(e.isBoss){ /* 体力バーと名前は drawHUD で一番上に描く */  } else if(e.hp<e.maxHp){
+    ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(e.x-7,e.y-D/2-3,14,2.5);
+    ctx.fillStyle='#8ef08e'; ctx.fillRect(e.x-7,e.y-D/2-3,14*(e.hp/e.maxHp),2.5);
   }
+}
+function roundRect(x,y,w,h,r){ ctx.beginPath(); r=Math.min(r,w/2,h/2); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function outlinedText(text,x,y,font,fill,stroke,lw){
+  ctx.font=font; ctx.textAlign='center'; ctx.textBaseline='alphabetic'; ctx.lineJoin='round';
+  ctx.strokeStyle=stroke; ctx.lineWidth=lw; ctx.strokeText(text,x,y);
+  ctx.fillStyle=fill; ctx.fillText(text,x,y);
 }
 function drawContainer(c){
-  const s=1.2, w=contSprite.width*s, h=contSprite.height*s;
-  ctx.drawImage(contSprite, Math.round(c.x-w/2), Math.round(c.y-h/2), w, h);
-  // crack overlay as hp drops
-  ctx.fillStyle='#fff'; ctx.font='bold 9px sans-serif'; ctx.textAlign='center';
-  ctx.fillStyle='#241509'; ctx.fillText('★', c.x, c.y+3);
-  if(c.hp<c.maxHp){
-    ctx.fillStyle='#000'; ctx.fillRect(c.x-8,c.y+h/2,16,2);
-    ctx.fillStyle='#e07a3a'; ctx.fillRect(c.x-8,c.y+h/2,16*(c.hp/c.maxHp),2);
-  }
+  // 薬のカプセル箱。壊すと中身が出る
+  const w=18, h=14, x=c.x-w/2, y=c.y-h/2, crack=1-c.hp/c.maxHp;
+  drawGlow('#ffb040', c.x, c.y, 14, 0.25+0.1*Math.sin(vtime*4+c.x));
+  const gr=ctx.createLinearGradient(0,y,0,y+h); gr.addColorStop(0,'#ffd27a'); gr.addColorStop(1,'#c9781e');
+  ctx.fillStyle=gr; roundRect(x,y,w,h,3); ctx.fill();
+  ctx.strokeStyle='#6e3d10'; ctx.lineWidth=1.2; ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,0.45)'; roundRect(x+2,y+1.5,w-4,2.5,1.2); ctx.fill();
+  ctx.fillStyle='#fff'; ctx.fillRect(c.x-1.3,c.y-4,2.6,8); ctx.fillRect(c.x-4,c.y-1.3,8,2.6);
+  if(crack>0.2){ ctx.strokeStyle='rgba(60,25,5,0.8)'; ctx.lineWidth=0.8; ctx.beginPath(); ctx.moveTo(x+3,y+2); ctx.lineTo(c.x-1,c.y+1); ctx.lineTo(c.x+3,y+h-2); if(crack>0.55){ ctx.moveTo(x+w-3,y+3); ctx.lineTo(c.x+2,c.y-1); } ctx.stroke(); }
+  if(c.hp<c.maxHp){ ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(c.x-9,y+h+2,18,2.5); ctx.fillStyle='#ffb050'; ctx.fillRect(c.x-9,y+h+2,18*(c.hp/c.maxHp),2.5); }
 }
 function drawGate(g){
-  const w=g.x1-g.x0;
-  // translucent blue wall like the screenshot
-  ctx.fillStyle='rgba(60,140,230,0.30)';
-  ctx.fillRect(g.x0,g.y,w,g.h);
-  ctx.strokeStyle='rgba(150,200,255,0.8)'; ctx.lineWidth=2; ctx.strokeRect(g.x0,g.y,w,g.h);
-  ctx.font='bold 16px sans-serif'; ctx.textAlign='center';
-  ctx.fillStyle='#fff'; ctx.fillText(g.label,(g.x0+g.x1)/2,g.y+g.h/2+6);
+  const w=g.x1-g.x0, mult=g.op==='*';
+  const col = mult ? '#ffc23a' : '#3ab8ff', deep = mult ? '#8a5a00' : '#0b4f8a';
+  ctx.save();
+  ctx.globalAlpha = g.used ? 0.3 : 1;
+  const gr=ctx.createLinearGradient(0,g.y,0,g.y+g.h);
+  gr.addColorStop(0,rgba(col,0.55)); gr.addColorStop(1,rgba(col,0.18));
+  ctx.fillStyle=gr; roundRect(g.x0,g.y,w,g.h,5); ctx.fill();
+  // 斜めに流れる光
+  ctx.save(); roundRect(g.x0,g.y,w,g.h,5); ctx.clip();
+  const sx=g.x0+((vtime*90+g.x0*3)%(w+60))-30;
+  ctx.fillStyle='rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.moveTo(sx,g.y); ctx.lineTo(sx+14,g.y); ctx.lineTo(sx+4,g.y+g.h); ctx.lineTo(sx-10,g.y+g.h); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle=rgba(col,0.95); ctx.lineWidth=1.6; roundRect(g.x0,g.y,w,g.h,5); ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,0.6)'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(g.x0+5,g.y+1.5); ctx.lineTo(g.x1-5,g.y+1.5); ctx.stroke();
+  outlinedText(g.label,(g.x0+g.x1)/2,g.y+g.h/2+7,'900 20px "Hiragino Kaku Gothic ProN",sans-serif','#ffffff',deep,4);
+  ctx.restore();
 }
 function drawItem(it){
-  const bob=Math.sin(it.t*2)*2;
-  let icon='?', col='#ffd060';
-  if(it.drop.type==='weapon'){ icon='⚡'; col='#ffe080'; }
-  else if(it.drop.type==='coin'){ icon='🪙'; col='#ffd060'; }
-  else if(it.drop.type==='people'){ icon='＋'; col='#80ffd0'; }
-  ctx.font='14px sans-serif'; ctx.textAlign='center';
-  ctx.fillStyle=col; ctx.fillText(icon, it.x, it.y+bob);
+  const bob=Math.sin(it.t*2)*2, x=it.x, y=it.y+bob, tp=it.drop.type;
+  const col = tp==='weapon' ? '#ffe060' : tp==='coin' ? '#ffc040' : '#70ffc8';
+  drawGlow(col, x, y, 13, 0.5);
+  ctx.fillStyle=rgba(col,0.95); ctx.beginPath(); ctx.arc(x,y,6,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,0.9)'; ctx.lineWidth=1; ctx.stroke();
+  ctx.fillStyle='#3a2408';
+  if(tp==='weapon'){ ctx.beginPath(); ctx.moveTo(x+1,y-4.5); ctx.lineTo(x-2.5,y+0.5); ctx.lineTo(x,y+0.5); ctx.lineTo(x-1,y+4.5); ctx.lineTo(x+2.8,y-0.8); ctx.lineTo(x+0.3,y-0.8); ctx.closePath(); ctx.fill(); }
+  else if(tp==='coin'){ ctx.font='bold 8px sans-serif'; ctx.textAlign='center'; ctx.fillText('C',x,y+3); }
+  else { ctx.fillRect(x-0.9,y-3.5,1.8,7); ctx.fillRect(x-3.5,y-0.9,7,1.8); }
 }
 function drawCrowd(){
-  // visual formation: cap drawn sprites, show count label
-  const n=G.people;
-  const drawN=Math.min(90, Math.max(1, Math.round(n/ (n>400?12 : n>100?5 : 1))));
-  const baseY=VH-44;
-  const cols=Math.min(9, Math.ceil(Math.sqrt(drawN*1.4)));
-  for(let i=0;i<drawN;i++){
-    const row=Math.floor(i/cols), col=i%cols;
-    const spread=Math.min(46, 8+drawN*0.5);
-    const px=G.x + (col-(cols-1)/2)*(spread/cols);
-    const py=baseY + row*5 - Math.sin((performance.now()/200)+i)*0.6;
-    ctx.drawImage(heroSprite, Math.round(px-4), Math.round(py-4), 8,8);
+  const n=G.people, art=cellArt();
+  const drawN=Math.min(64, Math.max(1, n<=64 ? n : Math.round(36+Math.sqrt(n-64)*1.4)));
+  const baseY=VH-40, t=vtime;
+  // 足もとの光（群れの位置を見失わない）
+  drawGlow('#9fc8ff', G.x, baseY+2, 26+Math.min(30,Math.sqrt(drawN)*3), 0.22);
+  // 六角形に詰める（中心から外へ）
+  let i=0;
+  for(let ring=0; i<drawN; ring++){
+    const cnt = ring===0 ? 1 : ring*6;
+    for(let j=0;j<cnt && i<drawN;j++,i++){
+      const a = ring===0 ? 0 : j/cnt*Math.PI*2 + ring*0.3;
+      const rr = ring*5.2;
+      const px=G.x+Math.cos(a)*rr*1.15 + Math.sin(t*3+i)*0.6;
+      const py=baseY+Math.sin(a)*rr*0.55 - Math.abs(Math.sin(t*6+i*0.7))*1.2;
+      const s=10.5-Math.min(3,ring*0.5);
+      ctx.drawImage(art, px-s/2, py-s/2, s, s);
+    }
   }
-  // count label
-  ctx.font='bold 13px sans-serif'; ctx.textAlign='center';
-  ctx.fillStyle='#000'; ctx.fillText(n+'人', G.x+1, baseY-12+1);
-  ctx.fillStyle='#fff'; ctx.fillText(n+'人', G.x, baseY-12);
+  // 人数の札（増えたときに少し跳ねる）
+  if(n>shownPeople) peopleBump=1;
+  shownPeople=n; peopleBump*=0.88;
+  const sc=1+peopleBump*0.35, label=n+'人', ly=baseY-24-Math.min(14,Math.sqrt(drawN)*1.4);
+  ctx.save(); ctx.translate(G.x,ly); ctx.scale(sc,sc);
+  ctx.font='900 13px "Hiragino Kaku Gothic ProN",sans-serif';
+  const tw=ctx.measureText(label).width+12;
+  ctx.fillStyle='rgba(10,20,40,0.72)'; roundRect(-tw/2,-11,tw,15,7.5); ctx.fill();
+  ctx.strokeStyle='rgba(160,200,255,0.8)'; ctx.lineWidth=1; ctx.stroke();
+  ctx.fillStyle='#ffffff'; ctx.textAlign='center'; ctx.fillText(label,0,1);
+  ctx.restore();
+}
+function drawPop(p){
+  p.age=(p.age||0)+1;
+  const a=Math.max(0,Math.min(1,p.life/40)), sc=1+Math.max(0,1-p.age/8)*0.6;
+  ctx.save(); ctx.globalAlpha=a; ctx.translate(p.x,p.y); ctx.scale(sc,sc);
+  outlinedText(p.text,0,0,'900 13px "Hiragino Kaku Gothic ProN",sans-serif',p.color,'rgba(10,6,4,0.9)',3.5);
+  ctx.restore(); ctx.globalAlpha=1;
 }
 function drawHUD(){
-  // top-left people + weapon
-  ctx.textAlign='left'; ctx.font='bold 10px sans-serif';
-  ctx.fillStyle='rgba(28,16,8,0.7)'; ctx.fillRect(4,VH-16,150,14);
-  ctx.fillStyle='#ffd9b0';
-  const tierName=WEAPON_TIERS[G.weaponTier].beam?('ビームLv'+G.weaponTier):('ショットx'+WEAPON_TIERS[G.weaponTier].ways);
-  ctx.fillText('武器:'+tierName+'  🪙'+G.coinsEarned, 7, VH-6);
-  // progress bar (top)
-  if(!G.bossSpawned){
-    const p=Math.min(1,G.scroll/G.length);
-    ctx.fillStyle='rgba(0,0,0,0.4)'; ctx.fillRect(34,2,VW-68,4);
-    ctx.fillStyle='#e0a85a'; ctx.fillRect(34,2,(VW-68)*p,4);
+  const st=curStage();
+  // 上: 進み具合（左上の「アプリ一覧」を避けて右へ寄せる）
+  const x0=80, x1=VW-10, y=11;
+  ctx.fillStyle='rgba(10,6,8,0.6)'; roundRect(x0-2,y-2,x1-x0+4,8,4); ctx.fill();
+  const p=G.bossSpawned?1:Math.min(1,G.scroll/G.length);
+  const pg=ctx.createLinearGradient(x0,0,x1,0); pg.addColorStop(0,'#f0b860'); pg.addColorStop(1,'#ff6a4a');
+  ctx.fillStyle=pg; roundRect(x0,y,Math.max(0.01,(x1-x0)*p),4,2); ctx.fill();
+  // 中ボスとボスの印
+  for(const [f,c] of [[0.5,'#f0c860'],[1,'#ff5a4a']]){ const mx=x0+(x1-x0)*f; ctx.fillStyle=c; ctx.beginPath(); ctx.moveTo(mx,y-3); ctx.lineTo(mx+3,y+2); ctx.lineTo(mx,y+7); ctx.lineTo(mx-3,y+2); ctx.closePath(); ctx.fill(); }
+  if(!G.boss){   // ボス戦のあいだは体力バーと名前に場所をゆずる
+    ctx.font='bold 8px sans-serif'; ctx.textAlign='right'; ctx.fillStyle='rgba(255,230,200,0.85)';
+    ctx.fillText('STAGE '+(st.idx+1)+' '+st.name+' / '+DIFF[G.diff].name, x1, y+16);
   }
-  // mute / pause buttons drawn as canvas zones (top corners)
-  ctx.font='12px sans-serif'; ctx.textAlign='center';
-  ctx.fillStyle='rgba(28,16,8,0.6)';
-  ctx.fillRect(VW-26,VH-20,22,18);
-  ctx.fillStyle='#fff'; ctx.fillText('⏸', VW-15, VH-7);
+  if(G.boss){
+    const e=G.boss, sp=SPECIES[e.id];
+    const bw=VW-60, ratio=Math.max(0,e.hp/e.maxHp), y=24;
+    ctx.fillStyle='rgba(10,6,8,0.75)'; roundRect(28,y-2,bw+4,10,5); ctx.fill();
+    const hg=ctx.createLinearGradient(30,0,30+bw,0);
+    hg.addColorStop(0,e.isMid?'#f0c860':'#ff7a50'); hg.addColorStop(1,e.isMid?'#c08a2a':'#c0302a');
+    ctx.fillStyle=hg; roundRect(30,y,Math.max(0.01,bw*ratio),6,3); ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,0.35)'; roundRect(30,y,Math.max(0.01,bw*ratio),2,1); ctx.fill();
+    outlinedText(sp.name+(e.isMid?'（中ボス）':'（ボス）'), VW/2, y+18, 'bold 10px "Hiragino Kaku Gothic ProN",sans-serif', '#fff', 'rgba(0,0,0,0.85)', 2.5);
+  }
+  // 下: 武器とコイン
+  const tier=WEAPON_TIERS[G.weaponTier];
+  const tierName=tier.beam?('ビームLv'+G.weaponTier):('ショット×'+tier.ways);
+  ctx.fillStyle='rgba(12,8,6,0.72)'; roundRect(4,VH-19,150,15,7.5); ctx.fill();
+  ctx.strokeStyle='rgba(224,168,90,0.6)'; ctx.lineWidth=1; ctx.stroke();
+  drawGlow(tier.glow, 13, VH-11.5, 7, 0.9);
+  ctx.textAlign='left'; ctx.font='bold 9.5px sans-serif'; ctx.fillStyle='#ffe2b8';
+  ctx.fillText(tierName, 22, VH-8.5);
+  ctx.fillStyle='#ffc040'; ctx.beginPath(); ctx.arc(98,VH-11.5,4,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#ffe2b8'; ctx.fillText(String(G.coinsEarned), 105, VH-8.5);
+  // 一時停止（右下の押せる場所はそのまま）
+  ctx.fillStyle='rgba(12,8,6,0.72)'; ctx.beginPath(); ctx.arc(VW-15,VH-12,9.5,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='rgba(224,168,90,0.6)'; ctx.stroke();
+  ctx.fillStyle='#fff'; ctx.fillRect(VW-18.5,VH-16,2.5,8); ctx.fillRect(VW-14,VH-16,2.5,8);
+}
+
+// ---------- タイトルなどの背景（遊んでいないときも体の中を見せる） ----------
+const ATTRACT=[];
+function drawAttract(){
+  const st=STAGES[(Math.floor(vtime/12))%STAGES.length];
+  const scroll=vtime*28;
+  drawTunnel(st, scroll, vtime);
+  if(!ATTRACT.length){ for(let i=0;i<9;i++) ATTRACT.push({id:(i*7)%MINION_COUNT, x:40+((i*61)%190), y:(i*97)%VH, s:0.3+((i*13)%10)/25, ph:i}); }
+  for(const a of ATTRACT){
+    a.y += a.s; if(a.y>VH+20){ a.y=-20; a.x=40+Math.random()*190; a.id=Math.floor(Math.random()*MINION_COUNT); }
+    const sp=SPECIES[a.id], D=virusSize(sp)*1.2;
+    ctx.save(); ctx.translate(a.x+Math.sin(vtime+a.ph)*8, a.y); ctx.rotate(vtime*0.3+a.ph);
+    ctx.globalAlpha=0.75; ctx.drawImage(virusArt(sp),-D/2,-D/2,D,D); ctx.restore();
+  }
+  ctx.globalAlpha=1;
+  // 下から上がっていく白血球の小隊
+  const art=cellArt();
+  for(let i=0;i<12;i++){ const x=VW/2+Math.cos(i*2.4)*i*3.2, y=VH-60+Math.sin(i*2.4)*i*1.6-Math.abs(Math.sin(vtime*5+i))*1.5; ctx.drawImage(art,x-5,y-5,10,10); }
+  ctx.fillStyle = scene==='title' ? 'rgba(8,5,10,0.25)' : 'rgba(8,5,10,0.62)';
+  ctx.fillRect(0,0,VW,VH);
 }
 
 //=================================================================
@@ -1340,16 +1626,19 @@ cv.addEventListener('mousedown',pointerDown);
 cv.addEventListener('mousemove',pointerMove);
 cv.addEventListener('mouseup',pointerUp);
 
-let paused=false;
 function togglePause(){
-  paused=!paused;
-  if(paused){ G.state='paused'; Audio2.stopMusic();
-    // simple confirm overlay using result screen? keep minimal: show menu
-    if(confirm('一時停止中。タイトルへ戻りますか？（キャンセルで続行）')){
-      paused=false; go('title');
-    } else { paused=false; G.state='playing'; Audio2.playMusic(G.bossSpawned?'boss':'field'); }
-  }
+  if(scene!=='game' || G.state!=='playing') return;
+  G.state='paused'; Audio2.stopMusic();
+  document.getElementById('scr-pause').classList.add('on');
 }
+function resumeGame(){
+  document.getElementById('scr-pause').classList.remove('on');
+  if(scene==='game' && G.state==='paused'){ G.state='playing'; Audio2.playMusic(G.bossSpawned?'boss':'field'); }
+}
+document.getElementById('btn-resume').onclick=resumeGame;
+document.getElementById('btn-quit').onclick=()=>{ document.getElementById('scr-pause').classList.remove('on'); go('title'); };
+// 画面が隠れたら（ホームへ戻った、通知を開いた）自動で一時停止
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) togglePause(); });
 
 //=================================================================
 // Wire up DOM buttons
