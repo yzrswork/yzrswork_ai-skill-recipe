@@ -52,7 +52,7 @@ python3 -m http.server 8000
 
 - WIDE / FOCUS / GUARD formation switching
 - Formation gauge / large allied squadron super
-- Multiple stages and terrain themes
+- Stage 3 and later (Stage 2, dusk to night cloud sea, is implemented)
 - Audio / music polish
 - PWA packaging
 
