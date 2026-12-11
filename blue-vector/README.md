@@ -38,6 +38,7 @@ python3 -m http.server 8000
 - SPEED: movement speed upgrade
 - SHIELD: one-hit protection
 - LASER: periodic piercing shot
+- Audio: WebAudio synthesized SFX and an 8-bar chiptune BGM (🔊/🔇 toggle, saved in localStorage)
 - WINGMAN: up to two support aircraft
 - BOMB: clears enemy bullets and damages enemies/boss
 - Boss HP bar, score, game over / restart, mission clear
