@@ -243,12 +243,28 @@ header{height:76px;flex:none;display:flex;align-items:center;justify-content:spa
         color:"rgba(255,255,255,.5)", rot:0, vr:0, kind:"dust", g:0.02 });
     }
   }
+  // Tap feedback: a ripple ring on the ground or where you touched, and little notes floating up.
+  var NOTE_COLORS = ["#ff6b93","#f0a22a","#3fa7c9","#6cc04a","#9b6cf0"];
+  function ripple(x, y, color) {
+    if (reduced) return;
+    if (parts.length >= 150) parts.shift();
+    parts.push({ x:x, y:y, vx:0, vy:0, life:1, decay:0.03, size:0, rad:6, grow:2.4,
+      color:color || "#ffffff", rot:0, vr:0, kind:"ring", g:0 });
+  }
+  function note(x, y, color) {
+    if (reduced) return;
+    if (parts.length >= 150) parts.shift();
+    parts.push({ x:x, y:y, vx:(Math.random()-0.5)*1.2, vy:-2.2-Math.random()*1.2, life:1,
+      decay:0.011+Math.random()*0.008, size:11, rot:(Math.random()-0.5)*0.6,
+      color:color || NOTE_COLORS[0], vr:(Math.random()-0.5)*0.03, kind:"note", g:-0.012 });
+  }
   function updateParts(dt) {
     var k = dt * 60;
     for (var i = parts.length - 1; i >= 0; i--) {
       var p = parts[i];
       p.vy += p.g * k; p.vx *= Math.pow(0.99, k);
       p.x += p.vx * k; p.y += p.vy * k; p.rot += p.vr * k;
+      if (p.kind === "ring") p.rad += p.grow * k;
       p.life -= p.decay * k;
       if (p.life <= 0 || p.y > H + 60) parts.splice(i, 1);
     }
@@ -264,6 +280,15 @@ header{height:76px;flex:none;display:flex;align-items:center;justify-content:spa
       } else if (p.kind === "dust") {
         ctx.fillStyle = p.color;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.size*(0.6+p.life*0.6), 0, Math.PI*2); ctx.fill();
+      } else if (p.kind === "ring") {
+        ctx.strokeStyle = p.color; ctx.lineWidth = 1.5 + 3*p.life;
+        ctx.beginPath(); ctx.ellipse(p.x, p.y, p.rad, p.rad*0.36, 0, 0, Math.PI*2); ctx.stroke();
+      } else if (p.kind === "note") {
+        ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.scale(p.size/10, p.size/10);
+        ctx.fillStyle = p.color; ctx.strokeStyle = p.color; ctx.lineWidth = 2.4; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.ellipse(-4, 4, 4.6, 3.5, -0.4, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(0.4, 3.2); ctx.lineTo(0.4, -9); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0.4, -9); ctx.quadraticCurveTo(5, -7, 6, -2); ctx.stroke();
       } else {
         ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.color;
         ctx.fillRect(-p.size/2, -p.size/2, p.size, p.size*0.55);
@@ -375,7 +400,9 @@ header{height:76px;flex:none;display:flex;align-items:center;justify-content:spa
       else {ellipse(e*25,-48,7.5,10,"#453e48");ellipse(e*25-2,-52,2.7,3.2,"#fffdf4");ellipse(e*25+2,-44,1.4,1.6,"#ffffff90");}
       ellipse(e*39,-30,10,6,th.cheek);ellipse(e*41-2,-32,3,1.5,"#ffffff55");
     }
-    ellipse(0,-38,5,3,th.dark);ctx.fillStyle="#744552";ctx.beginPath();ctx.moveTo(-14,-26);ctx.quadraticCurveTo(0,-22,14,-26);ctx.quadraticCurveTo(12,joyful?-4:-8,0,-8);ctx.quadraticCurveTo(-12,-8,-14,-26);ctx.fill();
+    // While singing along, the mouth opens and closes a little on each beat.
+    var sing=joyful&&!reduced?3*Math.abs(Math.sin(beat*Math.PI)):0;
+    ellipse(0,-38,5,3,th.dark);ctx.fillStyle="#744552";ctx.beginPath();ctx.moveTo(-14,-26);ctx.quadraticCurveTo(0,-22,14,-26);ctx.quadraticCurveTo(12,(joyful?-4:-8)+sing,0,-8+sing);ctx.quadraticCurveTo(-12,-8,-14,-26);ctx.fill();
     ellipse(0,-13,7,4,"#ee999c");ctx.fillStyle="#fff9e6";ctx.beginPath();ctx.moveTo(-10,-25);ctx.lineTo(-3,-25);ctx.lineTo(-6,-19);ctx.closePath();ctx.fill();
     drawHat(o,reduced?0:t);ctx.restore();ctx.restore();
   }
@@ -399,12 +426,49 @@ header{height:76px;flex:none;display:flex;align-items:center;justify-content:spa
     [W*.08,W*.92].forEach(function(x){var y=H*.77;ctx.fillStyle="#c39775";ctx.beginPath();ctx.roundRect(x-16,y-39,32,47,9);ctx.fill();ctx.fillStyle="#e8c6a0";ctx.beginPath();ctx.roundRect(x-16,y-42,32,47,9);ctx.fill();ellipse(x,y-16,10,10,"#786f65");ellipse(x-2,y-18,4,4,"#9a9a80");ellipse(x,y-32,4,4,"#786f65");});
     star(W*.10,H*.93,9,"#fff3b4",.2);star(W*.90,H*.94,8,"#f5b6a5",-.2);
     ctx=saved;
+    paintLight();
   }
-  var rainbowT=-10, tapCount=0, hintUntil=0;
+  // Soft stage spotlights, pre-rendered once per resize and breathed over two beats.
+  var lightCanvas=document.createElement("canvas"), lightCtx=lightCanvas.getContext("2d");
+  function paintLight() {
+    lightCanvas.width=canvas.width;lightCanvas.height=canvas.height;
+    lightCtx.setTransform(DPR,0,0,DPR,0,0);lightCtx.clearRect(0,0,W,H);
+    var fade=lightCtx.createLinearGradient(0,0,0,H*.8);fade.addColorStop(0,"rgba(255,251,226,.5)");fade.addColorStop(1,"rgba(255,251,226,0)");
+    lightCtx.fillStyle=fade;
+    [[.12,.36],[.88,.64]].forEach(function(p){
+      var sx=W*p[0],bx=W*p[1];
+      lightCtx.beginPath();lightCtx.moveTo(sx-5,-4);lightCtx.lineTo(sx+5,-4);lightCtx.lineTo(bx+W*.2,H*.8);lightCtx.lineTo(bx-W*.2,H*.8);lightCtx.closePath();lightCtx.fill();
+    });
+  }
+  // Little audience peeking up from the bottom edge; they bounce on the beat and jump when you tap.
+  var CROWD=[{x:.1,ph:0,bear:true,c:"#c9a07a"},{x:.3,ph:.5,bear:false,c:"#fffdf4"},{x:.42,ph:1,bear:true,c:"#e7b98f"},
+    {x:.58,ph:.25,bear:false,c:"#fffdf4"},{x:.7,ph:.75,bear:true,c:"#c9a07a"},{x:.9,ph:1.5,bear:false,c:"#fffdf4"}];
+  function drawCritter(x,y,c,bear,bob) {
+    ctx.save();ctx.translate(x,y-bob);
+    if(bear){
+      ellipse(-9,-15,6.5,6.5,"#b07a52");ellipse(9,-15,6.5,6.5,"#b07a52");
+      ellipse(0,0,14,13,c);ellipse(0,4,7,5,"#f1dcc0");
+      ellipse(-5,-3,1.8,2.3,"#4b3b33");ellipse(5,-3,1.8,2.3,"#4b3b33");
+    } else {
+      ellipse(-5,-22,4.5,13,c);ellipse(5,-22,4.5,13,c);ellipse(-5,-22,2,8,"#f5b8c0");ellipse(5,-22,2,8,"#f5b8c0");
+      ellipse(0,0,13,12,c);ellipse(-5,-3,1.8,2.3,"#4b3b33");ellipse(5,-3,1.8,2.3,"#4b3b33");
+    }
+    ellipse(-8,2,3,2,"#ef9aa6");ellipse(8,2,3,2,"#ef9aa6");
+    ctx.restore();
+  }
+  var rainbowT=-10, tapCount=0, hintUntil=0, crowdT=-10;
+  function drawCrowd(t) {
+    var excite=reduced?0:Math.max(0,1-(visualTime-crowdT)/.9);
+    for(var i=0;i<CROWD.length;i++){var k=CROWD[i];
+      var bob=reduced?0:Math.abs(Math.sin((t*bpm/60+k.ph)*Math.PI))*(3+excite*9);
+      drawCritter(W*k.x,H-10,k.c,k.bear,bob);}
+  }
   function drawBg(t) {
     ctx.drawImage(bgCanvas,0,0,W,H);
     var pulse=reduced?.5:(Math.sin(t*bpm/60*TAU)+1)/2;
+    ctx.globalAlpha=reduced?.4:.3+.2*((Math.sin(t*bpm/120*TAU)+1)/2);ctx.drawImage(lightCanvas,0,0,W,H);ctx.globalAlpha=1;
     for(var i=0;i<9;i++){var a=.18*Math.PI+i*.08*Math.PI;ellipse(W*.5+Math.cos(a)*W*.52,H*.79+Math.sin(a)*H*.15,3.5,3.5,i%2?"#fff1c5":"#ffffff" );}
+    drawCrowd(t);
     if(!reduced){for(var n=0;n<4;n++){var x=W*(.16+n*.23),y=H*.42+Math.sin(t*1.3+n)*12;ctx.globalAlpha=.4+pulse*.2;star(x,y,3+n%2,"#b69c67",t*.12+n);}ctx.globalAlpha=1;}
     if(t-rainbowT<2.5){ctx.save();ctx.globalAlpha=Math.min(1,(2.5-t+rainbowT)*2)*.6;["#ee999c","#f2ce88","#a2cbb3","#90bfc9"].forEach(function(c,i){ctx.strokeStyle=c;ctx.lineWidth=7;ctx.beginPath();ctx.arc(W*.5,H*.64,Math.min(W*.42,H*.36)-i*7,Math.PI,TAU);ctx.stroke();});ctx.restore();}
   }
@@ -540,10 +604,12 @@ header{height:76px;flex:none;display:flex;align-items:center;justify-content:spa
   }
   function celebrate(o,type) {
     setSpecial(o,visualTime,type);confetti(o.x,o.y-45*o.scale,15,4);pickSound(++tapCount);
+    ripple(o.x,o.y+78*o.scale,"#fff3c4");note(o.x-14*o.scale,o.y-125*o.scale,NOTE_COLORS[tapCount%5]);note(o.x+16*o.scale,o.y-112*o.scale,NOTE_COLORS[(tapCount+2)%5]);crowdT=visualTime;
     if(tapCount%5===0){rainbowT=visualTime;hint("わあ！ にじの ダンス！");onis.forEach(function(friend){setSpecial(friend,visualTime,"jump");});}
   }
   function action(type) {
     if(view!=="dance")return;
+    crowdT=visualTime;
     if(type==="dress"){
       var o=onis[selected];o.hat=(o.hat+1)%4;setSpecial(o,visualTime,"jump");
       confetti(o.x,o.y-70*o.scale,20,4);pickSound(o.hat+2);
@@ -556,7 +622,7 @@ header{height:76px;flex:none;display:flex;align-items:center;justify-content:spa
     if(view==="game"){drag={id:e.pointerId,game:true};moveMainTo(p);return;}
     var i=hitOni(p.x,p.y);
     if(i>=0){selected=i;hint(["あかい おにさんと あそぼう！","あおい おにさんと あそぼう！","みどりの おにさんと あそぼう！"][i]);var o=onis[i];drag={id:e.pointerId,oni:o,moved:false,x:p.x,y:p.y,offx:p.x-o.x,offy:p.y-o.y};o.held=true;o.happy=1;sparkle(p.x,p.y,5,2,"#fff9df");}
-    else{sparkle(p.x,p.y,9,3,"#d9ad61");onis.forEach(function(o){setSpecial(o,visualTime,"jump");});pickSound(2);}
+    else{sparkle(p.x,p.y,9,3,"#d9ad61");ripple(p.x,p.y,"#fff3c4");crowdT=visualTime;onis.forEach(function(o){setSpecial(o,visualTime,"jump");});pickSound(2);}
   });
   canvas.addEventListener("pointermove",function(e){
     if(!drag||drag.id!==e.pointerId)return;e.preventDefault();var p=point(e);
