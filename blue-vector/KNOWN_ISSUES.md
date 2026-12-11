@@ -5,6 +5,7 @@ No known blocking gameplay issues remain in the current MVP smoke-test scope.
 ## Non-blocking / deferred
 - Audio: WebAudio-synthesised SFX (shot, explosions, hit, chip, power select, bomb) and a looping chiptune BGM are added; no audio files are used. A 🔊/🔇 toggle is saved in localStorage `blueVector.muted`. Audio is not verified on real phone hardware.
 - Formation switching and Formation Gauge are deferred to Phase 2.
-- Multiple stages are deferred; MVP contains one continuous stage and one boss.
+- Stage 2 is implemented (dusk to night cloud sea, arc formation, crosser, two-phase carrier boss). Stage 3 is not implemented; the `STAGES` table in index.html is ready for it.
+- Landscape (844x390): the canvas is stretched to the 480px shell, so the aspect ratio is distorted (pre-existing, not changed in this work).
 - PWA / offline packaging is not implemented.
 - The inaccessible original Work workspace was not recovered, so this implementation must not be described as byte-identical to that lost workspace.
