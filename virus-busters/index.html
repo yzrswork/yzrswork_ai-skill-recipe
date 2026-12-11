@@ -971,7 +971,10 @@ function killEnemy(e){
   // remove
   const idx=G.enemies.indexOf(e); if(idx>=0)G.enemies.splice(idx,1);
   if(e.isBoss){
-    if(e.isMid){ Audio2.sfx.win(); Audio2.playMusic('field'); G.boss=null; }
+    if(e.isMid){
+      Audio2.sfx.win();
+      if(G.boss===e){ G.boss=null; Audio2.playMusic('field'); }   // 最終ボスが先に出ていたら、体力バーと曲はそのまま
+    }
     else { G.bossDefeated=true; persist(); endStage(true); }
   }else{
     Audio2.sfx.hit();
