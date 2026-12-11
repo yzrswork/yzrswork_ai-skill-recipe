@@ -1,5 +1,5 @@
-const CACHE = 'yapps-asobou-v3';
-const ASSETS = ['./', './index.html', './manifest.json', './app.js?v=4', './style.css?v=4'];
+const CACHE = 'yapps-asobou-v4';
+const ASSETS = ['./', './index.html', './manifest.json', './app.js?v=5', './style.css?v=4'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(

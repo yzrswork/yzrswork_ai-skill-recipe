@@ -343,6 +343,8 @@ function GameColor(stage){
   let round = 0;
   let target = null;
   let listeners = [];
+  let advanceTimer = null;
+  let destroyed = false;
 
   function addListener(el, type, fn){
     el.addEventListener(type, fn);
@@ -440,7 +442,9 @@ function GameColor(stage){
     markDotDone(stage, round);
     showCheer(targetBall.parentNode);
 
-    setTimeout(()=>{
+    advanceTimer = setTimeout(()=>{
+      advanceTimer = null;
+      if(destroyed) return;
       round++;
       nextRound();
     }, 900);
@@ -449,7 +453,12 @@ function GameColor(stage){
   nextRound();
 
   return {
-    destroy(){ clearListeners(); }
+    destroy(){
+      destroyed = true;
+      clearTimeout(advanceTimer);
+      advanceTimer = null;
+      clearListeners();
+    }
   };
 }
 
@@ -461,6 +470,8 @@ function GameShape(stage){
   let round = 0;
   let target = null;
   let listeners = [];
+  let advanceTimer = null;
+  let destroyed = false;
 
   function addListener(el, type, fn){
     el.addEventListener(type, fn);
@@ -558,14 +569,23 @@ function GameShape(stage){
     markDotDone(stage, round);
     showCheer(targetArea.querySelector('.target-plate'));
 
-    setTimeout(()=>{
+    advanceTimer = setTimeout(()=>{
+      advanceTimer = null;
+      if(destroyed) return;
       round++;
       nextRound();
     }, 900);
   }
 
   nextRound();
-  return { destroy(){ clearListeners(); } };
+  return {
+    destroy(){
+      destroyed = true;
+      clearTimeout(advanceTimer);
+      advanceTimer = null;
+      clearListeners();
+    }
+  };
 }
 
 /* =========================================================
