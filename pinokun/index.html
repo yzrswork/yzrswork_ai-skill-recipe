@@ -80,9 +80,15 @@
   @keyframes powerPulse{0%,100%{filter:brightness(1); transform:scaleY(1)}50%{filter:brightness(1.35); transform:scaleY(1.18)}}
 
   /* ── ステージ ───────────────────────────────────── */
+  /* isolation は重なり順の区切りだけを作る（位置・大きさは変えない）。背景 #bg-cv を盤面の後ろに置くため */
   #stage{
-    position:relative; flex:1 1 auto; min-height:0;
+    position:relative; flex:1 1 auto; min-height:0; isolation:isolate;
     display:flex; align-items:center; justify-content:center;
+  }
+  /* 盤面の外の空白を埋める夜の家の背景。装飾だけで、タッチは通す（pointer-events:none） */
+  #bg-cv{
+    position:absolute; top:0; left:0; width:100%; height:100%;
+    display:block; z-index:-1; pointer-events:none;
   }
   /* 盤面はスクロール・拡大させない。オーバーレイ側は縦スクロールを許す */
   #cv{
@@ -352,6 +358,7 @@
   <div id="power-bar"><div id="power-fill"></div></div>
 
   <div id="stage">
+    <canvas id="bg-cv" aria-hidden="true"></canvas>
     <canvas id="cv" width="448" height="620" aria-label="ぴの君のゲーム画面"></canvas>
 
     <!-- ホーム画面 -->
@@ -2279,6 +2286,186 @@ function setAppHeight() {
   const h = Math.round(window.innerHeight);
   if (h > 0) document.documentElement.style.setProperty('--app-h', h + 'px');
 }
+/* ============================================================
+   盤面の外の背景（夜の家の中。盤面のまわりの空白を埋める）
+   装飾だけ。盤面の位置・大きさ・入力とは関係ない（#bg-cv は pointer-events:none）。
+   リサイズのたびに呼ばれるが、大きさが変わったときだけ描き直す。
+   時間で動く部分はないので、prefers-reduced-motion の影響もない。
+   ============================================================ */
+const bgCv = $('bg-cv'), bgCtx = bgCv.getContext('2d');
+let bgKey = '';
+function drawBackdrop(dpr) {
+  const sb = el.stage.getBoundingClientRect();
+  const cr = cv.getBoundingClientRect();
+  const sw = sb.width, sh = sb.height;
+  if (sw < 1 || sh < 1) return;
+  // 盤面の位置を、ステージの左上を原点にして求める
+  const room = { x: cr.left - sb.left, y: cr.top - sb.top, w: cr.width, h: cr.height };
+  const key = [sw, sh, room.x, room.y, room.w, room.h, dpr].join('|');
+  if (key === bgKey) return;
+  bgKey = key;
+
+  const pw = Math.max(1, Math.round(sw * dpr)), ph = Math.max(1, Math.round(sh * dpr));
+  if (bgCv.width !== pw || bgCv.height !== ph) { bgCv.width = pw; bgCv.height = ph; }
+  const g = bgCtx;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.globalAlpha = 1;
+  g.clearRect(0, 0, sw, sh);
+
+  const topH = room.y;                 // 盤面の上の空白
+  const rb = room.y + room.h;          // 盤面の下端（壁と床の境目）
+  const botH = sh - rb;                // 盤面の下の空白
+  const sideL = room.x, sideR = sw - (room.x + room.w);
+  const rcx = room.x + room.w / 2;
+
+  // 1. 壁（夜の暗い壁紙と、ごく薄い縦じま）
+  const wall = g.createLinearGradient(0, 0, 0, sh);
+  wall.addColorStop(0, '#120b06'); wall.addColorStop(0.5, '#24180f'); wall.addColorStop(1, '#17100a');
+  g.fillStyle = wall; g.fillRect(0, 0, sw, sh);
+  g.fillStyle = 'rgba(255,233,201,0.035)';
+  for (let x = 14; x < sw; x += 28) g.fillRect(x, 0, 1, sh);
+
+  // 2. 盤面から上へにじむ、あたたかい光
+  const glowR = Math.max(room.w * 0.75, 120);
+  g.save();
+  g.translate(rcx, room.y);
+  g.scale(1, 0.55);
+  const glow = g.createRadialGradient(0, 0, 0, 0, 0, glowR);
+  glow.addColorStop(0, 'rgba(255,217,122,0.22)'); glow.addColorStop(1, 'rgba(255,217,122,0)');
+  g.fillStyle = glow; g.fillRect(-glowR, -glowR, glowR * 2, glowR * 2);
+  g.restore();
+
+  // 窓（夜空・三日月・星）
+  const drawWindow = (x, y, w, h) => {
+    g.fillStyle = '#5e3c22';                        // 枠
+    g.fillRect(x - 5, y - 5, w + 10, h + 10);
+    g.fillStyle = '#4a2e18';                        // 窓台
+    g.fillRect(x - 11, y + h + 5, w + 22, 6);
+    const sky = g.createLinearGradient(0, y, 0, y + h);
+    sky.addColorStop(0, '#0b1430'); sky.addColorStop(1, '#22376a');
+    g.fillStyle = sky; g.fillRect(x, y, w, h);
+    g.save();
+    g.beginPath(); g.rect(x, y, w, h); g.clip();
+    g.fillStyle = 'rgba(255,246,216,0.8)';          // 星（位置は固定）
+    const STARS = [[0.14, 0.16, 0.9], [0.46, 0.1, 0.7], [0.22, 0.44, 0.7], [0.86, 0.56, 0.9],
+                   [0.1, 0.72, 0.6], [0.58, 0.62, 0.6], [0.34, 0.86, 0.8]];
+    for (const [fx, fy, r] of STARS) { g.beginPath(); g.arc(x + w * fx, y + h * fy, r, 0, Math.PI * 2); g.fill(); }
+    const mr = Math.min(w, h) * 0.12, mx = x + w * 0.72, my = y + h * 0.28;
+    const mg = g.createRadialGradient(mx, my, mr, mx, my, mr * 3.4);
+    mg.addColorStop(0, 'rgba(255,236,180,0.3)'); mg.addColorStop(1, 'rgba(255,236,180,0)');
+    g.fillStyle = mg; g.fillRect(x, y, w, h);
+    g.fillStyle = '#fff1c4';                        // 月
+    g.beginPath(); g.arc(mx, my, mr, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#131f42';                        // 三日月にするため、空の色で欠けを重ねる
+    g.beginPath(); g.arc(mx + mr * 0.45, my - mr * 0.25, mr * 0.9, 0, Math.PI * 2); g.fill();
+    g.restore();
+    g.fillStyle = '#5e3c22';                        // 十字の桟
+    g.fillRect(x + w / 2 - 2, y, 4, h);
+    g.fillRect(x, y + h / 2 - 2, w, 4);
+  };
+
+  // 天井からのランプのひもとかさ（盤面の上の空白に）
+  const drawLamp = (lx, shadeY) => {
+    g.fillStyle = 'rgba(8,4,2,0.85)';
+    g.fillRect(lx - 0.75, 0, 1.5, shadeY);
+    const lg = g.createRadialGradient(lx, shadeY + 20, 0, lx, shadeY + 20, 90);
+    lg.addColorStop(0, 'rgba(255,217,122,0.28)'); lg.addColorStop(1, 'rgba(255,217,122,0)');
+    g.fillStyle = lg; g.fillRect(lx - 90, shadeY - 70, 180, 180);
+    g.fillStyle = '#3a2414';
+    g.beginPath();
+    g.moveTo(lx - 11, shadeY); g.lineTo(lx + 11, shadeY);
+    g.lineTo(lx + 23, shadeY + 18); g.lineTo(lx - 23, shadeY + 18);
+    g.closePath(); g.fill();
+    g.fillStyle = 'rgba(255,233,201,0.12)'; g.fillRect(lx - 11, shadeY, 22, 1);
+    g.fillStyle = '#ffe9a8'; g.beginPath(); g.arc(lx, shadeY + 18, 3, 0, Math.PI * 2); g.fill();
+  };
+
+  // 横の空白に置く、小さな額の絵
+  const drawPicture = (x, y) => {
+    g.fillStyle = '#5e3c22'; g.fillRect(x - 4, y - 4, 62, 48);
+    const pg = g.createLinearGradient(0, y, 0, y + 40);
+    pg.addColorStop(0, '#2c3d5c'); pg.addColorStop(1, '#4a4a3a');
+    g.fillStyle = pg; g.fillRect(x, y, 54, 40);
+    g.fillStyle = 'rgba(255,217,122,0.55)';
+    g.beginPath(); g.arc(x + 40, y + 13, 5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#23301f';
+    g.beginPath(); g.moveTo(x, y + 40); g.lineTo(x + 20, y + 18); g.lineTo(x + 54, y + 40); g.closePath(); g.fill();
+  };
+
+  // 3. 盤面の上の空白：窓とランプ。上がせまいとき（横向き）は、横の空白に窓と絵を置く
+  if (topH >= 96) {
+    const ww = Math.min(92, sw * 0.24), wh = Math.min(124, topH - 34);
+    const wx = Math.min(Math.max(room.x + room.w * 0.8 - ww / 2, 12), sw - ww - 12);
+    drawWindow(wx, 16, ww, wh);
+    drawLamp(room.x + room.w * 0.2, Math.min(topH * 0.42, 60));
+  } else {
+    if (sideL >= 110 && sh >= 200) {
+      const ww = Math.min(92, sideL * 0.5), wh = Math.min(128, sh * 0.32);
+      drawWindow((sideL - ww) / 2, sh * 0.2, ww, wh);
+    }
+    if (sideR >= 110 && sh >= 200) {
+      drawPicture(room.x + room.w + (sideR - 62) / 2 + 4, sh * 0.6);
+    }
+  }
+
+  // 盤面の横のふちに、ごく弱い影（盤面を一つの部屋として見せる）
+  if (sideL > 2) {
+    const w30 = Math.min(30, sideL);
+    const s = g.createLinearGradient(room.x - w30, 0, room.x, 0);
+    s.addColorStop(0, 'rgba(0,0,0,0)'); s.addColorStop(1, 'rgba(0,0,0,0.4)');
+    g.fillStyle = s; g.fillRect(room.x - w30, room.y, w30, room.h);
+  }
+  if (sideR > 2) {
+    const w30 = Math.min(30, sideR), x0 = room.x + room.w;
+    const s = g.createLinearGradient(x0 + w30, 0, x0, 0);
+    s.addColorStop(0, 'rgba(0,0,0,0)'); s.addColorStop(1, 'rgba(0,0,0,0.4)');
+    g.fillStyle = s; g.fillRect(x0, room.y, w30, room.h);
+  }
+
+  // 4. 盤面の下の空白：床板（奥ほど暗くなって闇に溶ける）、巾木、本と積み木
+  if (botH > 2) {
+    const fl = g.createLinearGradient(0, rb, 0, sh);
+    fl.addColorStop(0, '#6a4524'); fl.addColorStop(0.45, '#3a2514'); fl.addColorStop(1, '#120b06');
+    g.fillStyle = fl; g.fillRect(0, rb, sw, botH);
+    const PLANK = 20;
+    for (let row = 0, y = rb + 9; y < sh; row++, y += PLANK) {
+      g.globalAlpha = Math.max(0, 1 - (y - rb) / botH);
+      g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(0, y, sw, 1.5);
+      g.fillStyle = 'rgba(255,233,201,0.05)'; g.fillRect(0, y + 1.5, sw, 1);
+      g.fillStyle = 'rgba(0,0,0,0.22)';
+      for (let x = (row % 2) * 60; x < sw; x += 120) g.fillRect(x, y + 2.5, 1.5, PLANK - 2.5);
+    }
+    g.globalAlpha = 1;
+    // 盤面の下に落ちる影
+    const shd = g.createLinearGradient(0, rb + 7, 0, rb + 40);
+    shd.addColorStop(0, 'rgba(0,0,0,0.38)'); shd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = shd; g.fillRect(room.x, rb + 7, room.w, 33);
+    // 巾木（壁と床の境目）
+    g.fillStyle = '#3d2716'; g.fillRect(0, rb, sw, 7);
+    g.fillStyle = 'rgba(255,233,201,0.12)'; g.fillRect(0, rb, sw, 1);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, rb + 7, sw, 2);
+    // 本の山（左）と積み木（右）。かげの色だけにして目立たせない
+    if (botH >= 70) {
+      const books = [[46, 9, '#2b180c'], [40, 8, '#36210f'], [44, 10, '#24140a']];
+      let by = sh - 12;
+      for (let i = 0; i < books.length; i++) {
+        const [bw, bh, c] = books[i];
+        const bx = 16 + (i === 1 ? 3 : 0);
+        g.fillStyle = c; g.fillRect(bx, by - bh, bw, bh);
+        g.fillStyle = 'rgba(255,233,201,0.07)'; g.fillRect(bx, by - bh, bw, 1);
+        by -= bh;
+      }
+      g.fillStyle = '#2e1b10';
+      g.beginPath(); g.arc(sw - 60, sh - 16, 10, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  // 5. 四すみを少し暗くして、盤面に目がいくようにする
+  const vg = g.createRadialGradient(sw / 2, sh / 2, Math.min(sw, sh) * 0.3, sw / 2, sh / 2, Math.hypot(sw, sh) * 0.55);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.4)');
+  g.fillStyle = vg; g.fillRect(0, 0, sw, sh);
+}
+
 function resize() {
   setAppHeight();
   const box = el.stage.getBoundingClientRect();
@@ -2291,6 +2478,7 @@ function resize() {
   const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
   if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawBackdrop(Math.min(window.devicePixelRatio || 1, 2));
 }
 addEventListener('resize', resize);
 addEventListener('orientationchange', () => { resize(); setTimeout(resize, 250); setTimeout(resize, 600); });
