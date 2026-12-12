@@ -971,7 +971,10 @@ function killEnemy(e){
   // remove
   const idx=G.enemies.indexOf(e); if(idx>=0)G.enemies.splice(idx,1);
   if(e.isBoss){
-    if(e.isMid){ Audio2.sfx.win(); Audio2.playMusic('field'); G.boss=null; }
+    if(e.isMid){
+      Audio2.sfx.win();
+      if(G.boss===e){ G.boss=null; Audio2.playMusic('field'); }   // 最終ボスが先に出ていたら、体力バーと曲はそのまま
+    }
     else { G.bossDefeated=true; persist(); endStage(true); }
   }else{
     Audio2.sfx.hit();
@@ -1656,12 +1659,20 @@ document.getElementById('btn-reset').onclick=()=>{
   }
 };
 
-// orientation hint
+// orientation hint: タッチ主体の端末で横向きのときだけ案内する。
+// マウスの PC は横長ウィンドウでも 9:16 の列のまま遊べるので案内で塞がない。
+const mqCoarse = window.matchMedia('(pointer: coarse)');
+const mqNoHover = window.matchMedia('(hover: none)');
+function isTouchPrimary(){ return mqCoarse.matches || mqNoHover.matches; }
 function checkOrient(){
   const land = window.innerWidth>window.innerHeight*1.15;
-  document.getElementById('rotate').style.display = land? 'flex':'none';
+  document.getElementById('rotate').style.display = (land && isTouchPrimary())? 'flex':'none';
 }
 window.addEventListener('resize',checkOrient);
+for(const mq of [mqCoarse, mqNoHover]){
+  if(mq.addEventListener) mq.addEventListener('change',checkOrient);
+  else if(mq.addListener) mq.addListener(checkOrient);   // 古い Safari
+}
 checkOrient();
 
 // init audio mute state, start title music on first interaction
