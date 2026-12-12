@@ -159,8 +159,10 @@
 const CONFIG = {
   VW: 960, VH: 540,            // 論理解像度。VHは540固定、VWはリサイズで動的更新
   VW_MIN: 300, VW_MAX: 960,
+  VIEW_SCALE: 1,               // 論理px → 実ピクセルの倍率(縦横共通。リサイズで更新)
+  VIEW_TOP: 0,                 // 画面上端の論理y(縦画面では負。空を上に伸ばした分)
   ROAD_Y: 430,                 // 平坦時の路面(車輪接地)y座標 = 地形の基準線
-  SAFE_TOP: 0,                 // iOS safe-area 上インセット(論理px、リサイズで更新)
+  SAFE_TOP: 0,                 // iOS safe-area 上端の論理y(画面上端基準。リサイズで更新)
 
   PLAYER_X_RATIO: 0.20,        // プレイヤー画面x = max(PLAYER_X_MIN, VW * ratio)
   PLAYER_X_MIN: 70,
@@ -274,16 +276,31 @@ function resizeCanvas() {
   const rect = stageWrap.getBoundingClientRect();
   const rw = Math.max(1, rect.width), rh = Math.max(1, rect.height);
   const aspect = rw / rh;
-  CONFIG.VW = Math.max(CONFIG.VW_MIN, Math.min(CONFIG.VW_MAX, Math.round(CONFIG.VH * aspect)));
   const w = Math.max(1, Math.round(rw * dpr));
   const h = Math.max(1, Math.round(rh * dpr));
   if (cv.width !== w) cv.width = w;
   if (cv.height !== h) cv.height = h;
-  ctx.setTransform(cv.width / CONFIG.VW, 0, 0, cv.height / CONFIG.VH, 0, 0);
-  // iOS safe-area 上インセットを論理pxへ換算(canvas内HUDの押し下げ用)
-  CONFIG.SAFE_TOP = (safeProbe ? safeProbe.offsetHeight : 0) * (CONFIG.VH / rh);
-  // 右上のHTMLボタン(ミュート/ポーズ、CSSで高さ約48px)を避けるクリアランス(論理px)
-  CONFIG.TOPBAR_CLEAR = CONFIG.SAFE_TOP + 56 * (CONFIG.VH / rh);
+
+  // 倍率は縦横で同じ s(実ピクセル / 論理px)にする。縦横で違えると円が楕円に見える。
+  // 論理幅 VW は縦横比から決め、VW_MIN..VW_MAX に収める(遊びの見た目と速度は VW に依存するので、上限を超えない)。
+  const VW = Math.max(CONFIG.VW_MIN, Math.min(CONFIG.VW_MAX, Math.round(CONFIG.VH * aspect)));
+  const s = w / VW;
+  CONFIG.VW = VW;
+  CONFIG.VIEW_SCALE = s;
+  // 論理高さ VH を画面の高さに合わせて路面を下に揃える。
+  // 縦画面は画面が高すぎる分を論理座標の上側(空)へ伸ばす(VIEW_TOP < 0)。
+  // 横長すぎる画面は画面が低い分、論理座標の上側が見切れる(VIEW_TOP > 0。空の一部だけ)。
+  const offsetY = h - CONFIG.VH * s;
+  CONFIG.VIEW_TOP = -offsetY / s;
+  ctx.setTransform(s, 0, 0, s, 0, offsetY);
+
+  // CSS px → 論理px の換算(縦横共通)。画面上端を基準にした論理y で持つ
+  const lpc = VW / rw;
+  const inset = safeProbe ? safeProbe.offsetHeight : 0;  // iOS safe-area 上インセット(CSS px)
+  // HUD の上端安全域(画面上端基準の論理y)
+  CONFIG.SAFE_TOP = CONFIG.VIEW_TOP + inset * lpc;
+  // 右上のHTMLボタン(ミュート/ポーズ、CSSで高さ約48px)を避けるクリアランス(画面上端基準の論理y)
+  CONFIG.TOPBAR_CLEAR = CONFIG.VIEW_TOP + (inset + 56) * lpc;
 }
 window.addEventListener("resize", resizeCanvas);
 window.addEventListener("orientationchange", resizeCanvas);
@@ -526,12 +543,12 @@ const Art = {
     const VW = CONFIG.VW, VH = CONFIG.VH;
     // 日数で少しずつ夕方寄り(1日目は純粋な朝、上限あり)
     const warm = Math.min(6, Math.max(0, day - 1));
-    const key = [cv.width, cv.height, VW, warm].join("|");
+    const key = [cv.width, cv.height, VW, CONFIG.VIEW_TOP, warm].join("|");
     if (key === this.key) return;
     this.key = key;
     this.warm = warm;
-    this.sx = cv.width / VW;
-    this.sy = cv.height / VH;
+    this.sx = CONFIG.VIEW_SCALE;
+    this.sy = CONFIG.VIEW_SCALE;
     this.buildSky(VW, VH);
     this.buildClouds();
     this.buildFar();
@@ -541,27 +558,28 @@ const Art = {
   },
 
   buildSky(VW, VH) {
-    const HZ = CONFIG.ROAD_Y, w = VW + 24, h = VH + 24, t = this.warm;
+    const HZ = CONFIG.ROAD_Y, t = this.warm;
+    // 画面上端(縦画面では論理y<0)から地平までを空で塗る。画面の外も少し塗って隙間を作らない
+    const VT = Math.min(0, CONFIG.VIEW_TOP);
+    const top = VT - 40, bottom = VH + 12;
     // 朝の空: 上は澄んだ青、地平は淡い金色。日が進むほど少しずつ黄味が増す
-    const top = this.mix("#8db8d8", "#a9bcc4", t * 0.05);
+    const skyTop = this.mix("#8db8d8", "#a9bcc4", t * 0.05);
     const mid = this.mix("#cfe1e6", "#e6e0c6", t * 0.05);
     const pale = this.mix("#f2e8c9", "#f4dca0", t * 0.06);
     const hor = this.mix("#f8e3ae", "#f5c86a", t * 0.07);
-    this.sky = this.layer(-12, -12, w, h, (g) => {
-      const grd = g.createLinearGradient(0, 0, 0, HZ);
-      grd.addColorStop(0, top);
+    this.sky = this.layer(-12, top, VW + 24, bottom - top, (g) => {
+      const grd = g.createLinearGradient(0, VT, 0, HZ);
+      grd.addColorStop(0, skyTop);
       grd.addColorStop(0.5, mid);
       grd.addColorStop(0.86, pale);
       grd.addColorStop(1, hor);
       g.fillStyle = grd;
-      g.fillRect(-12, -12, w, HZ + 12);
+      g.fillRect(-12, top, VW + 24, HZ - top);
       g.fillStyle = hor;
-      g.fillRect(-12, HZ, w, h - HZ + 12);
-      // 太陽: 柔らかいグロー。論理座標は縦横の倍率が違うので、x方向を補正して丸く見せる
-      const ar = this.sy / this.sx;
+      g.fillRect(-12, HZ, VW + 24, bottom - HZ);
+      // 太陽: 柔らかいグロー(倍率は縦横同じなので、そのまま丸く描く)
       g.save();
-      g.translate(VW * 0.74, 100);
-      g.scale(ar, 1);
+      g.translate(VW * 0.74, 100 + Math.max(0, CONFIG.VIEW_TOP));  // 横長で上が見切れる分だけ下げる
       const glow = g.createRadialGradient(0, 0, 0, 0, 0, 130);
       glow.addColorStop(0, "rgba(255,246,220,0.95)");
       glow.addColorStop(0.2, "rgba(255,238,196,0.6)");
@@ -804,8 +822,9 @@ const Fx = {
 
   // glow: 速度線の強さ 0..1 (基本速度に対して速いほど濃い)
   step(dtMs, glow, VW, VH) {
+    const top = Math.max(0, CONFIG.VIEW_TOP);  // 横長で上が見切れる分は速度線を出さない位置を下げる
     if (glow > 0.05 && Math.random() < glow * 0.7) {
-      this.emit({ k: 4, x: VW + 8 + Math.random() * 30, y: 40 + Math.random() * (VH - 120),
+      this.emit({ k: 4, x: VW + 8 + Math.random() * 30, y: top + 40 + Math.random() * (VH - top - 120),
         vx: -(16 + Math.random() * 8) * (0.7 + glow * 0.5), vy: 0, g: 0,
         life: 320, max: 320, size: 40 + Math.random() * 60, color: "#fffaf0" });
     }
@@ -1253,7 +1272,8 @@ class World {
     A.blit(ctx, A.sky, 0, 0);
 
     // 雲: 大きさごとに別の速さで流れる
-    for (const c of this.clouds) A.blit(ctx, A.clouds[c.k], c.x, c.y);
+    const cloudDy = Math.max(0, CONFIG.VIEW_TOP);  // 横長で上が見切れる分だけ雲を下げる
+    for (const c of this.clouds) A.blit(ctx, A.clouds[c.k], c.x, c.y + cloudDy);
 
     // 遠景: 青い山(スクロール 0.12) / 中景: 丘・家並み・木(0.30)
     // 近景: 家並み(0.55) / 電柱(0.77)。いずれも基準線(ROAD_Y)に足元を合わせる
@@ -1752,7 +1772,7 @@ const Game = {
   dayClear() {
     if (this.noMissToday) this.score += CONFIG.DAY_CLEAR_BONUS;
     AudioFX.dayClear();
-    Fx.confetti(CONFIG.VW * 0.5, 150);
+    Fx.confetti(CONFIG.VW * 0.5, 150 + Math.max(0, CONFIG.VIEW_TOP));
     document.getElementById("res-title").textContent = `${this.day}日目 登校成功！`;
     document.getElementById("res-body").innerHTML =
       `<div class="score-line">スコア：${this.score}</div>` +
@@ -1939,7 +1959,7 @@ const Game = {
 
   drawHUD(ctx) {
     const VW = CONFIG.VW;
-    const ST = CONFIG.SAFE_TOP || 0;
+    const ST = CONFIG.SAFE_TOP || 0;  // 画面上端の論理y + safe-area(縦画面では画面上端が論理y<0)
     const compact = VW < CONFIG.HUD_COMPACT_VW; // 縦画面基準のコンパクト配置
     ctx.save();
 
@@ -2004,7 +2024,8 @@ const Game = {
 
   render(ctx) {
     const VW = CONFIG.VW, VH = CONFIG.VH;
-    ctx.clearRect(0, 0, VW, VH);
+    // 見えている範囲(縦画面では上側の空も含む)を消す
+    ctx.clearRect(0, CONFIG.VIEW_TOP, VW, VH - CONFIG.VIEW_TOP);
     Art.ensure(this.day);
     const [shx, shy] = Fx.shakeOffset();
     ctx.save();
