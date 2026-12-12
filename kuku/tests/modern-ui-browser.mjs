@@ -195,6 +195,35 @@ try {
         await page.setViewportSize({ width, height:844 });
         await noOverflow(page, `${engine} ${width}px`);
       }
+      // 回帰: PCの1280x720ではブランドが枠内の1行に収まり、HOMEの主CTAが固定ナビに隠れない。
+      // 横長のスマホ（844x390、740x360、915x412、667x375）では、スクロールなしの最初の画面に主CTAと地図をみるが全部入り、ナビに隠れない。
+      const layoutAt = () => page.evaluate(() => {
+        const shell = document.querySelector('.app-shell').getBoundingClientRect();
+        const brand = document.querySelector('.mini-brand').getBoundingClientRect();
+        const cta = document.querySelector('#home-continue');
+        const box = cta.getBoundingClientRect();
+        const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return {
+          brandInFrame: brand.left >= shell.left && brand.right <= shell.right && brand.height < 40,
+          ctaAboveNav: box.bottom <= nav.top,
+          ctaHit: !!hit && (hit === cta || cta.contains(hit)),
+          ctaInFirstView: scrollY === 0 && box.top >= 0 && box.bottom <= innerHeight,
+          quietInFirstView: (() => { const q = document.querySelector('#home-map-open').getBoundingClientRect(); return scrollY === 0 && q.top >= 0 && q.bottom <= innerHeight && q.bottom <= nav.top; })(),
+        };
+      });
+      await page.goto(base); await page.locator('#home-continue').waitFor();
+      const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await page.setViewportSize({ width:1280, height:720 }); await settle(); await page.evaluate(() => scrollTo(0, 0));
+      const desktop = await layoutAt();
+      check(desktop.brandInFrame, `${engine} 1280x720: brand stays on one line inside the app frame`);
+      check(desktop.ctaAboveNav && desktop.ctaHit, `${engine} 1280x720: HOME CTA is visible above the bottom nav`);
+      for (const [width, height] of [[844,390],[740,360],[915,412],[667,375]]) {
+        await page.setViewportSize({ width, height }); await settle(); await page.evaluate(() => scrollTo(0, 0));
+        const landscape = await layoutAt();
+        check(landscape.ctaInFirstView && landscape.ctaAboveNav && landscape.ctaHit, `${engine} ${width}x${height}: HOME CTA is fully inside the first screen without scrolling, above the bottom nav`);
+        check(landscape.quietInFirstView, `${engine} ${width}x${height}: HOME 地図をみる is fully inside the first screen without scrolling, above the bottom nav`);
+      }
       check(errors.length === 0, `${engine} JavaScript errors: ${errors}`);
       check(failed.length === 0, `${engine} failed network requests: ${failed}`);
       await context.close();

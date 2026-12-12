@@ -74,7 +74,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, [tabindex="-1"]:focu
   background: color-mix(in srgb, var(--paper) 90%, transparent);
   backdrop-filter: blur(16px);
 }
-.mini-brand { display: flex; align-items: center; gap: 9px; font-size: 14px; letter-spacing: 0; opacity: 1; }
+.mini-brand { display: flex; align-items: center; gap: 9px; font-size: 14px; letter-spacing: 0; opacity: 1; white-space: nowrap; }
 .brand-mark { width: 32px; height: 32px; color: white; background: var(--ink); font: italic 700 18px Georgia, serif; }
 .icon-button, .sheet-close, .badge-book-close {
   display: grid;
@@ -566,11 +566,33 @@ body[data-screen="result"] .finish-card.is-stage-clear > * { position: relative;
 }
 @media (min-width: 700px) {
   .app-shell { border: 0; border-radius: 0; }
-  .app-header { padding-right: max(20px, calc((100vw - 620px) / 2)); padding-left: max(20px, calc((100vw - 620px) / 2)); }
+  .app-header { padding-right: calc(16px + max(0px, (100% - 520px) / 2)); padding-left: calc(16px + max(0px, (100% - 520px) / 2)); }
   .game { padding-top: 7px; }
   .home-hero { height: 390px; }
   .battle-scene { height: 345px; }
   .bottom-nav { border-radius: 20px 20px 0 0; }
+}
+/* 横長の画面（PC の小さめのウィンドウ、横向きのタブレット・スマホ）では、
+   HOME の絵のカードを抑えて「ぼうけんをはじめる」を固定ナビより上に収める。 */
+@media (min-width: 700px) and (max-height: 820px) {
+  .home-hero { min-height: 0; height: clamp(240px, 42svh, 300px); }
+}
+/* 横向きのスマホ（高さ500px以下）のHOMEは2段組み。左に絵のカード、右に見出し・記録・主CTA。
+   主CTAが固定ナビより上の最初の画面に入るよう、絵のカードの高さと余白だけをここで詰める。 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .home-screen { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); column-gap: 14px; row-gap: 0; align-items: start; padding-top: 4px; }
+  .home-hero { grid-column: 1; grid-row: 1 / span 6; min-height: 0; height: clamp(170px, calc(100svh - 170px), 290px); align-self: start; }
+  .home-hero-copy h2 { font-size: 22px; }
+  .home-heading, .home-stats, .home-rank-progress, .home-cta-stack, .home-equipment, .home-abyss-link { grid-column: 2; }
+  .home-heading { margin: 2px 2px 8px; }
+  .home-heading h1 { font-size: 24px; }
+  .home-stats { margin-bottom: 6px; }
+  .home-rank-progress { margin: 0 4px 8px; }
+  .home-cta-stack { grid-template-columns: minmax(0, 1fr) auto; margin-top: 10px; }
+  .primary-cta { padding: 0 16px; font-size: 16px; }
+  .quiet-cta { width: auto; min-height: 60px; padding: 0 6px; font-size: 14px; }
+  .home-equipment { margin-top: 6px; }
+  .home-abyss-link { margin-top: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
