@@ -144,7 +144,7 @@
   const autoBtn = document.getElementById('autoBtn');
   const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
   let reducedMotion = motionQuery.matches;
-  let W = 0, H = 0, dpr = 1, sky;
+  let W = 0, H = 0, dpr = 1, sky, horizonY = 0;
   let soundOn = true, autoOn = !reducedMotion, interacted = false;
   let simulationTime = 0, autoTimer = 1.2, autoPhrase = 2, phraseIndex = 0;
   let megaCooldownUntil = 0;
@@ -160,6 +160,8 @@
   ];
   const GOLD = 7;
   const COLORS = [...PALETTES, [255, 177, 68], [255, 105, 34]];
+  // Shell types picked at random for each automatic or tapped launch.
+  const SHELLS = ['chrysanthemum', 'chrysanthemum', 'ring', 'willow', 'peony', 'heart', 'crossette'];
   const rockets = [], particles = [], sparks = [], flashes = [], pool = [];
   let particleLimit = 640;
   const SPARK_LIMIT = 240, ROCKET_LIMIT = 12;
@@ -200,7 +202,34 @@
       c.fillStyle = `rgba(228,236,255,${rand(0.1, 0.32)})`;
       c.beginPath(); c.arc(rand(0, W), rand(0, H * 0.8), rand(0.35, 1), 0, TAU); c.fill();
     }
+    // Layers behind the bursts: a hazy far town, nearer towers with a few lit windows, then a dark bay.
+    horizonY = Math.round(H * 0.87);
+    skyline(c, 0.035, 0.085, 'rgb(20,31,52)', 0);
+    skyline(c, 0.02, 0.06, 'rgb(9,14,25)', 0.1);
+    const water = c.createLinearGradient(0, horizonY, 0, H);
+    water.addColorStop(0, '#0b1528'); water.addColorStop(1, '#03060c');
+    c.fillStyle = water; c.fillRect(0, horizonY, W, H - horizonY);
+    c.fillStyle = 'rgba(255,200,140,0.12)'; c.fillRect(0, horizonY, W, 1);
+    for (let i = 0; i < Math.min(60, W * (H - horizonY) / 1400); i++) {
+      c.fillStyle = `rgba(170,200,240,${rand(0.03, 0.08)})`;
+      c.fillRect(rand(0, W), rand(horizonY + 3, H), rand(12, 46), 1);
+    }
     ctx.drawImage(sky, 0, 0, W, H);
+  }
+  // Towers are drawn once per resize, so the per-frame cost stays unchanged.
+  function skyline(c, minH, maxH, color, lightChance) {
+    let x = -4;
+    while (x < W + 4) {
+      const w = rand(8, 26), h = rand(minH, maxH) * H;
+      c.fillStyle = color; c.fillRect(x, horizonY - h, w, h + 2);
+      if (lightChance) {
+        c.fillStyle = 'rgba(255,206,130,0.55)';
+        for (let wy = horizonY - h + 5; wy < horizonY - 3; wy += 5)
+          for (let wx = x + 3; wx < x + w - 3; wx += 4)
+            if (Math.random() < lightChance) c.fillRect(wx, wy, 1.6, 2);
+      }
+      x += w + rand(0, 3);
+    }
   }
   addEventListener('resize', resize);
   resize();
@@ -287,7 +316,7 @@
   function playBoom(type, mega) {
     if (!audioReady()) return;
     const ac = audioCtx, t = ac.currentTime + (mega ? 0.085 : 0.045);
-    const level = mega ? 0.65 : type === 'willow' ? 0.34 : 0.46;
+    const level = mega ? 0.65 : type === 'willow' ? 0.34 : type === 'peony' ? 0.4 : 0.46;
     noiseVoice(t, 0.23, level, 2400); // sharp, with a short ramp instead of a discontinuity
     noiseVoice(t + 0.018, mega ? 1.3 : 0.88, level * 0.9, mega ? 170 : 260);
     noiseVoice(t + 0.16, 1.4, level * 0.19, 440); // diffuse, quieter delayed rumble
@@ -296,7 +325,7 @@
     bass.frequency.exponentialRampToValueAtTime(32, t + 0.48);
     const lowpass = ac.createBiquadFilter(); lowpass.frequency.value = 180;
     voice(bass, lowpass, t, mega ? 0.85 : 0.6, level * 0.55, 0.014);
-    if (type === 'willow' || mega) noiseVoice(t + 0.42, 1.7, 0.17, 2600, 'highpass', crackle, 0.03);
+    if (type === 'willow' || type === 'crossette' || mega) noiseVoice(t + 0.42, 1.7, 0.17, 2600, 'highpass', crackle, 0.03);
   }
 
   function glow(x, y, size, color, alpha) {
@@ -311,24 +340,49 @@
     const p = particles[index];
     particles[index] = particles[particles.length - 1]; particles.pop(); pool.push(p);
   }
-  function addStar(x, y, vx, vy, life, color, willow, size) {
+  // opt (optional): drag, alt (second colour taken after `shift` of the life), split (crossette child burst).
+  function addStar(x, y, vx, vy, life, color, willow, size, opt = null) {
     if (particles.length >= particleLimit) return;
     const p = pool.pop() || { trail: new Float32Array(24) };
+    const twoTone = opt !== null && opt.alt != null;
     Object.assign(p, { x, y, vx, vy, life, color, willow, size, age: 0,
-      drag: willow ? rand(0.55, 0.7) : rand(0.82, 1.05), gravity: willow ? 35 : 29,
-      phase: rand(0, TAU), brightness: rand(0.72, 1), emission: rand(0.025, 0.065), head: 0, points: 1 });
+      drag: opt && opt.drag ? opt.drag : willow ? rand(0.55, 0.7) : rand(0.82, 1.05), gravity: willow ? 35 : 29,
+      phase: rand(0, TAU), brightness: rand(0.72, 1), emission: rand(0.025, 0.065), head: 0, points: 1,
+      alt: twoTone ? opt.alt : color, shift: twoTone ? rand(0.35, 0.6) : 2,
+      split: opt && opt.split ? opt.split : null });
     p.trail[0] = x; p.trail[1] = y;
     particles.push(p);
   }
+  // A crossette star splits into two white sparks at right angles to its path.
+  function splitStar(p) {
+    const sp = p.split, d = Math.hypot(p.vx, p.vy) || 1, s = d * 0.45;
+    p.split = null;
+    addStar(p.x, p.y, -p.vy / d * s, p.vx / d * s, sp.life, 6, false, p.size * 0.9);
+    addStar(p.x, p.y, p.vy / d * s, -p.vx / d * s, sp.life, 6, false, p.size * 0.9);
+  }
   function burst(x, y, type, color, mega = false) {
-    const willow = type === 'willow';
-    const count = reducedMotion ? 64 : mega ? 216 : type === 'ring' ? 88 : willow ? 104 : 126;
+    const willow = type === 'willow', heart = type === 'heart', peony = type === 'peony', crossette = type === 'crossette';
+    const count = reducedMotion ? 64 : mega ? 216 : type === 'ring' ? 88 : willow ? 104 : peony ? 150 : heart ? 120 : crossette ? 56 : 126;
+    // Each crossette star splits into two children; keep room for them too.
+    const splitRoom = crossette && !reducedMotion ? count * 2 : 0;
     // Make room for a fresh response even when a child taps continuously.
-    while (particles.length > particleLimit - count - (mega ? 40 : 0)) recycle(0);
+    while (particles.length > particleLimit - count - splitRoom - (mega ? 40 : 0)) recycle(0);
     const radius = Math.min(W * (mega ? 0.47 : 0.36), H * (mega ? 0.31 : 0.24), mega ? 310 : 215);
-    const speed = radius * (willow ? 1.48 : 1.75) * (reducedMotion ? 0.7 : 1);
-    const tilt = rand(0.5, 0.88), rotation = rand(0, TAU);
+    const speed = radius * (willow ? 1.48 : crossette ? 1.5 : peony ? 1.05 : heart ? 1.1 : 1.75) * (reducedMotion ? 0.7 : 1);
+    const tilt = rand(0.5, 0.88), rotation = rand(0, TAU), heartTurn = rand(-0.25, 0.25);
+    // Some shells change to a second colour mid-flight, rather than every shell being one colour.
+    const twoTone = !willow && !mega && !crossette && !heart && rand(0, 1) < 0.5;
+    const second = (color + 1 + Math.floor(rand(0, PALETTES.length - 1))) % PALETTES.length;
     for (let i = 0; i < count; i++) {
+      if (heart) {
+        // Heart outline; every fourth star is pulled inwards so the shape reads as filled.
+        const t = i / count * TAU, s = Math.sin(t);
+        const hx = 16 * s * s * s, hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+        const f = i % 4 === 0 ? rand(0.3, 0.7) : 1, k = f / 16 * speed * 0.95;
+        const ux = hx * k, uy = hy * k, c = Math.cos(heartTurn), sn = Math.sin(heartTurn);
+        addStar(x, y, ux * c - uy * sn, -(ux * sn + uy * c), rand(1.9, 2.4), color, false, rand(0.9, 1.2));
+        continue;
+      }
       let dx, dy, z;
       if (type === 'ring') {
         const a = i / count * TAU + rand(-0.012, 0.012);
@@ -344,9 +398,21 @@
         dx = Math.cos(a) * r; dy = Math.sin(a) * r;
       }
       const variation = rand(0.93, 1.07);
-      const life = willow ? rand(3.4, 4.7) : rand(1.9, 2.65);
+      const life = willow ? rand(3.4, 4.7) : crossette ? rand(1.5, 1.9) : peony ? rand(1.5, 2.0) : rand(1.9, 2.65);
+      let opt = null;
+      // Peony: a compact, dense ball whose stars slow down quickly, so the trails stay short.
+      if (peony) opt = { drag: rand(1.9, 2.4) };
+      if (crossette && !reducedMotion) opt = { split: { at: life * rand(0.42, 0.55), life: rand(0.7, 1.0) } };
+      if (twoTone) { opt = opt || {}; opt.alt = second; }
       addStar(x, y, dx * speed * variation, dy * speed * variation - (willow ? 16 : 0),
-        life, willow ? GOLD : color, willow, rand(0.8, 1.25) * (0.85 + (z + 1) * 0.13));
+        life, willow ? GOLD : color, willow, rand(0.8, 1.25) * (0.85 + (z + 1) * 0.13), opt);
+    }
+    if (peony) {
+      // White core inside the peony ball.
+      for (let i = 0; i < 12; i++) {
+        const a = i * 2.3999632297, r = speed * 0.22;
+        addStar(x, y, Math.cos(a) * r, Math.sin(a) * r, rand(0.6, 0.9), 6, false, 1.1);
+      }
     }
     if (mega) {
       // One coherent gold shell with a smaller warm-white pistil, instead of rainbow blasts.
@@ -368,7 +434,7 @@
     const sx = clamp(x + rand(-W * 0.14, W * 0.14), 8, W - 8);
     rockets.push({ x: sx, y: H + 8, sx, sy: H + 8, tx: x, ty: y,
       age: 0, duration: mega ? 1.25 : rand(0.85, 1.12), emission: 0, mega,
-      color, type: type || (mega ? 'willow' : ['chrysanthemum', 'chrysanthemum', 'ring', 'willow'][Math.floor(rand(0, 4))]) });
+      color, type: type || (mega ? 'willow' : SHELLS[Math.floor(rand(0, SHELLS.length))]) });
     playLaunch(mega);
   }
   function spawnMegaFirework(x, y) { spawnFirework(x, Math.min(y, H * 0.4), GOLD, true, 'willow'); }
@@ -413,6 +479,7 @@
       const drag = Math.exp(-p.drag * dt);
       p.vx *= drag; p.vy = p.vy * drag + p.gravity * dt;
       p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.split && p.age >= p.split.at) splitStar(p);
       p.head = (p.head + 1) % 12;
       p.trail[p.head * 2] = p.x; p.trail[p.head * 2 + 1] = p.y; p.points = Math.min(p.points + 1, 12);
       p.emission -= dt;
@@ -437,9 +504,17 @@
     ctx.globalAlpha = reducedMotion ? 1 : 1 - Math.exp(-10 * dt);
     ctx.drawImage(sky, 0, 0, W, H);
     ctx.globalCompositeOperation = 'lighter';
-    if (!reducedMotion) for (const f of flashes) {
-      glow(f.x, f.y, f.size, f.color, 0.22 * Math.exp(-f.age * 13));
-      glow(f.x, f.y, 19, 6, 0.75 * Math.exp(-f.age * 24));
+    if (!reducedMotion) {
+      for (const f of flashes) {
+        glow(f.x, f.y, f.size, f.color, 0.22 * Math.exp(-f.age * 13));
+        glow(f.x, f.y, 19, 6, 0.75 * Math.exp(-f.age * 24));
+      }
+      // The flashes mirrored onto the bay: squashed toward the horizon and clipped to the water.
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, horizonY, W, H - horizonY); ctx.clip();
+      ctx.transform(1, 0, 0, -0.2, 0, horizonY * 1.2);
+      for (const f of flashes) glow(f.x, f.y, f.size, f.color, 0.11 * Math.exp(-f.age * 13));
+      ctx.restore();
     }
     for (const r of rockets) glow(r.x, r.y, r.mega ? 11 : 7.5, GOLD, 0.9);
     for (const p of particles) {
@@ -447,7 +522,8 @@
       const fade = Math.pow(1 - progress, 0.65);
       const flicker = progress > 0.65 && !reducedMotion ? 0.66 + 0.34 * Math.sin(p.age * 42 + p.phase) ** 2 : 1;
       const alpha = fade * flicker * p.brightness;
-      const color = p.willow ? (progress > 0.68 ? 8 : GOLD) : progress > 0.82 ? GOLD : p.color;
+      const base = progress > p.shift ? p.alt : p.color;
+      const color = p.willow ? (progress > 0.68 ? 8 : GOLD) : progress > 0.82 ? GOLD : base;
       const rgb = COLORS[color];
       ctx.globalAlpha = alpha * (p.willow ? 0.65 : 0.5);
       ctx.strokeStyle = `rgb(${rgb})`; ctx.lineWidth = p.size * (p.willow ? 1 : 0.8);
