@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CARDS, SPECIALS, buildDecks, formatMoney, isKind, makeRng, playGame } from '../arasoi/engine.js';
+import { makeCpu } from '../arasoi/cpu.js';
+
+const run = async (n, seed, { appeal = true, onEvent } = {}) => {
+  const rng = makeRng(seed);
+  return playGame({ names: ['A', 'B', 'C', 'D'].slice(0, n), agents: Array.from({ length: n }, () => makeCpu(rng)), rng, appeal, first: seed % n, onEvent });
+};
+
+test('山札は50枚。攻撃15、守備15、金20（特殊は3種のうち1枚）', () => {
+  const seen = new Set();
+  for (let s = 0; s < 60; s++) {
+    const d = buildDecks(makeRng(s));
+    assert.deepEqual([d.attack.length, d.defense.length, d.gold.length], [15, 15, 20]);
+    const special = d.gold.filter(c => CARDS[c.type].special);
+    assert.equal(special.length, 1);
+    seen.add(special[0].type);
+  }
+  assert.deepEqual([...seen].sort(), [...SPECIALS].sort());
+});
+
+test('はじめの手札は守備1が1枚と金2枚', async () => {
+  let checked = false;
+  await run(4, 1, { onEvent: (e, S) => {
+    if (e.type !== 'start') return;
+    checked = true;
+    for (const p of S.players) {
+      assert.equal(p.hand.filter(c => c.type === 'def1').length, 1);
+      assert.equal(p.hand.filter(c => isKind(c, 'gold')).length, 2);
+      assert.equal(p.hand.length, 3);
+    }
+  } });
+  assert.ok(checked);
+});
+
+test('1500局: 必ず終わり、カードは常に50枚で、ルールどおりに動く', async () => {
+  for (const n of [2, 3, 4]) for (let s = 0; s < 500; s++) {
+    let pending = null;
+    const r = await run(n, s, { appeal: s % 2 === 0, onEvent: (e, S) => {
+      const all = [...S.players.flatMap(p => p.hand), ...S.discard, ...S.decks.attack, ...S.decks.defense, ...S.decks.gold];
+      if (e.type !== 'pay') assert.equal(new Set(all.map(c => c.id)).size, 50, `${e.type} seed ${s}`);
+      if (e.type === 'turn') {
+        assert.ok(S.turn < 200);
+        assert.ok(S.players[e.seat].alive);
+        for (const p of S.players) assert.equal(p.alive, p.hand.some(c => isKind(c, 'gold')), '生きている人だけがお金を持つ');
+      }
+      if (e.type === 'defend') pending = e;
+      if (e.type === 'transfer') {
+        assert.equal(e.from, pending.net > 0 ? pending.to : pending.from);
+        assert.ok(e.cards.length <= Math.abs(pending.net));
+      }
+      if (e.type === 'event') for (const p of S.players.filter(q => q.alive && !e.shielded.includes(q.seat))) {
+        const gone = { evNoWeapon: c => isKind(c, 'attack'), evAlien: c => isKind(c, 'defense'), evDisaster: c => c.type === 'g100', evNoHunger: c => c.type === 'g50' }[e.card.type];
+        assert.ok(!p.hand.some(gone));
+      }
+    } });
+    const alive = r.table.filter(p => p.alive);
+    assert.ok(r.reason === 'empty' || alive.length <= 1);
+    for (const w of r.winners) assert.ok(alive.every(p => p.worth <= r.table[w].worth));
+  }
+});
+
+test('同じ種からは同じ対局になる', async () => {
+  const log = async () => { const out = []; await run(4, 77, { onEvent: e => { out.push(JSON.stringify(e)); } }); return out; };
+  assert.deepEqual(await log(), await log());
+});
+
+test('選べないカードを返したら止まる', async () => {
+  const rng = makeRng(1), bad = { decide: () => ({ action: 'defense', pay: 999 }) };
+  await assert.rejects(playGame({ names: ['A', 'B'], agents: [bad, bad], rng }));
+});
+
+test('金額の表示', () => {
+  assert.equal(formatMoney(1), '1000万円');
+  assert.equal(formatMoney(17), '1億7000万円');
+  assert.equal(formatMoney(-20), '-2億円');
+  assert.equal(formatMoney(-100000), '-1兆円');
+  assert.equal(formatMoney(0), '0円');
+});
