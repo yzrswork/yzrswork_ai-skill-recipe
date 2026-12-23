@@ -189,7 +189,8 @@ async function onEvent(e, S) {
 }
 async function confirm(label) {
   $('acts').innerHTML = `<button class="btn main">${label}</button>`;
-  await tap($('acts'), 'button');
+  await Promise.race([tap($('acts'), 'button'), new Promise(r => { $('stage').onclick = r; })]);
+  $('stage').onclick = null;
   $('acts').innerHTML = '';
 }
 
@@ -354,12 +355,14 @@ function toTitle() { gameId++; ui = {}; document.querySelectorAll('.fly').forEac
 /* ---------- タイトルとルール ---------- */
 function drawSetup() {
   opt.humans = Math.min(opt.humans, opt.total);
-  const seg = (id, key, values, unit) => {
-    $(id).innerHTML = values.map(v => `<button type="button" data-n="${v}" aria-pressed="${opt[key] === v}">${v}${unit}</button>`).join('');
-    $(id).onclick = ev => { const b = ev.target.closest('[data-n]'); if (b) { opt[key] = Number(b.dataset.n); saveOpt(); drawSetup(); } };
+  const cpus = opt.total - opt.humans;
+  const seg = (id, values, now, allowed, pick) => {
+    $(id).innerHTML = values.map(v => `<button type="button" data-n="${v}" aria-pressed="${v === now}" ${allowed(v) ? '' : 'disabled'}>${v}人</button>`).join('');
+    $(id).onclick = ev => { const b = ev.target.closest('[data-n]:not(:disabled)'); if (b) { pick(Number(b.dataset.n)); saveOpt(); drawSetup(); } };
   };
-  seg('optTotal', 'total', [2, 3, 4], '人');
-  seg('optHuman', 'humans', [1, 2, 3, 4].slice(0, opt.total), '人');
+  seg('optHuman', [1, 2, 3, 4], opt.humans, () => true, n => { opt.humans = n; opt.total = Math.min(4, Math.max(2, n + cpus)); });
+  seg('optCpu', [0, 1, 2, 3], cpus, n => n + opt.humans >= 2 && n + opt.humans <= 4, n => { opt.total = opt.humans + n; });
+  $('go').textContent = `はじめる（人間${opt.humans}人${cpus ? ` と CPU${cpus}人` : ''}）`;
   $('optAppeal').checked = opt.appeal;
   $('optAppeal').disabled = opt.total < 3;
 }
