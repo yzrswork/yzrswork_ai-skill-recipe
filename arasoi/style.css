@@ -117,7 +117,7 @@ legend{float:left;font-weight:700;line-height:1.3}
 .gallery div{display:flex;flex-direction:column;align-items:center;font-size:12px;line-height:1.4;text-align:center}
 /* 高さは、ブラウザのバーを除いた見える範囲（#app の高さ）で決める。
    iOS Safari の vh はバーの裏まで含むので使わない */
-@container app (max-height:720px){.screen{--cw:64px}#mid{min-height:124px}.fan{height:104px}#bar{min-height:90px}#setup{gap:8px;padding:12px}#hand{padding-top:14px}}
+@container app (max-height:720px){.screen{--cw:64px}#mid{min-height:124px}.fan{height:104px}#bar{min-height:90px}#setup{gap:8px;padding:12px}#hand{padding-top:14px}#stage{inset:-66px 0 -34px;--cw:72px}}
 @container app (max-height:600px){
   .screen{--cw:52px;padding-top:calc(var(--st) + 4px);padding-bottom:calc(var(--sb) + 6px)}
   .fan,.logo p:first-child{display:none}
