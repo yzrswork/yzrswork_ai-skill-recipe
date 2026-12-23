@@ -1,7 +1,9 @@
-// CPU の判断。見えているもの（自分の手札、相手の枚数、山札の残り）だけで決める。
+// CPU の判断。見えているもの（自分の手札、相手の合計枚数、山札の残り）だけで決める。
 import { CARDS, isKind, powerOf } from './engine.js';
 
-const AVG_DEFENSE = 1.4;
+// 相手の手札は合計枚数しか見えないので、内訳は平均で見積もる
+const GUESS_DEFENSE = 0.4; // 手札1枚あたりの守備力
+const GUESS_GOLD = 0.6; // 手札1枚あたりのお金の枚数
 const value = c => CARDS[c.type].value;
 const cheapFirst = cards => [...cards].sort((a, b) => value(a) - value(b));
 
@@ -28,8 +30,9 @@ export function makeCpu(rng) {
       for (const card of view.hand.filter(c => isKind(c, 'attack'))) {
         for (const t of view.players) {
           if (!t.alive || t.seat === view.seat) continue;
-          const net = CARDS[card.type].power - t.defense * AVG_DEFENSE;
-          const gain = Math.min(net, t.gold) + (net >= t.gold ? 1.5 : 0) + rng() * 0.8;
+          const net = CARDS[card.type].power - t.cards * GUESS_DEFENSE;
+          const gold = Math.max(1, t.cards * GUESS_GOLD);
+          const gain = Math.min(net, gold) + (net >= gold ? 1.5 : 0) + rng() * 0.8;
           if (!best || gain > best.gain) best = { gain, card: card.id, target: t.seat };
         }
       }
@@ -46,8 +49,8 @@ export function makeCpu(rng) {
   function defend(view, { power }) {
     const gold = view.hand.filter(c => isKind(c, 'gold'));
     const shields = view.hand.filter(c => isKind(c, 'defense'));
-    // -1兆を押しつけられるなら、わざと受ける
-    if (gold.some(c => c.type === 'gDebt') && gold.length > power) return [];
+    // -1兆が相手に渡る見込みが半分以上あるなら、わざと受ける
+    if (gold.some(c => c.type === 'gDebt') && gold.length > power && power * 2 >= gold.length) return [];
     const cover = smallestCover(shields, power);
     if (cover) return cover.map(c => c.id);
     // 守りきれないときは、生き残れるか損が減るときだけ全部出す
@@ -70,8 +73,7 @@ export function makeCpu(rng) {
       if (req.type === 'turn') return turn(view, req);
       if (req.type === 'defend') return defend(view, req);
       if (req.type === 'appeal') return true;
-      if (req.type === 'donate') return donate(view, req);
-      return cheapFirst(view.hand.filter(c => isKind(c, 'gold'))).slice(0, req.n).map(c => c.id);
+      return donate(view, req);
     },
   };
 }

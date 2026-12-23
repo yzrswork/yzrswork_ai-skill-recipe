@@ -61,6 +61,45 @@ test('1500局: 必ず終わり、カードは常に50枚で、ルールどおり
   }
 });
 
+test('渡るお金カードはランダム。攻撃でも返り討ちでも、金額にかたよらない', async () => {
+  for (const reason of ['attack', 'counter']) {
+    let ratio = 0, n = 0;
+    for (let s = 0; s < 3000; s++) {
+      let before = null;
+      const rng = makeRng(s), cpu = makeCpu(rng);
+      // 守備を全部出させて、返り討ちを起きやすくする
+      const allIn = { decide: (view, req) => req.type === 'defend' ? view.hand.filter(c => isKind(c, 'defense')).map(c => c.id) : cpu.decide(view, req) };
+      await playGame({ names: ['A', 'B', 'C'], agents: [allIn, allIn, allIn], rng, onEvent: (e, S) => {
+        if (e.type === 'defend') before = S.players.map(p => p.hand.filter(c => isKind(c, 'gold')));
+        if (e.type !== 'transfer' || e.reason !== reason) return;
+        const own = before[e.from];
+        if (own.length <= e.cards.length) return;
+        // 渡した札が、持ち札の中で安い側から何番目か（0〜1）。ランダムなら平均は0.5
+        const v = c => CARDS[c.type].value;
+        for (const c of e.cards) {
+          const others = own.filter(o => o !== c);
+          ratio += others.reduce((t, o) => t + (v(o) < v(c) ? 1 : v(o) === v(c) ? 0.5 : 0), 0) / others.length;
+          n++;
+        }
+      } });
+    }
+    assert.ok(n > 300, `${reason} の標本 ${n}`);
+    assert.ok(Math.abs(ratio / n - 0.5) < 0.05, `${reason} 平均 ${ratio / n}`);
+  }
+});
+
+test('判断する側に渡る情報に、相手の手札の種類や中身が入っていない', async () => {
+  const rng = makeRng(5), cpu = makeCpu(rng);
+  let seen = 0;
+  const spy = { decide: (view, req) => {
+    for (const p of view.players) assert.deepEqual(Object.keys(p).sort(), ['alive', 'cards', 'name', 'seat']);
+    seen++;
+    return cpu.decide(view, req);
+  } };
+  await playGame({ names: ['A', 'B', 'C'], agents: [spy, spy, spy], rng });
+  assert.ok(seen > 5);
+});
+
 test('同じ種からは同じ対局になる', async () => {
   const log = async () => { const out = []; await run(4, 77, { onEvent: e => { out.push(JSON.stringify(e)); } }); return out; };
   assert.deepEqual(await log(), await log());

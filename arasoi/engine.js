@@ -91,10 +91,8 @@ export async function playGame({ names, first = 0, agents, rng, appeal = true, o
     seat,
     hand: [...players[seat].hand],
     players: players.map(p => ({
-      seat: p.seat, name: p.name, alive: p.alive,
-      attack: p.hand.filter(c => isKind(c, 'attack')).length,
-      defense: p.hand.filter(c => isKind(c, 'defense')).length,
-      gold: gold(p).length,
+      // 相手の手札は合計の枚数だけ。種類も中身も渡さない（CPU も人と同じ条件）
+      seat: p.seat, name: p.name, alive: p.alive, cards: p.hand.length,
     })),
     decks: { attack: decks.attack.length, defense: decks.defense.length, gold: decks.gold.length },
   });
@@ -118,10 +116,9 @@ export async function playGame({ names, first = 0, agents, rng, appeal = true, o
     if (living().length <= 1) S.over = true;
   }
 
-  // 金カードを n 枚渡す。どれを渡すかは渡す側が決める。足りなければ全部
+  // 金カードを n 枚渡す。どれが渡るかはランダム。足りなければ全部
   async function handOver(from, to, n, reason) {
-    const own = gold(from);
-    const cards = own.length <= n ? own : pick(own, await ask(from, { type: 'give', n, to: to.seat, reason }), { min: n, max: n });
+    const cards = shuffle(gold(from), rng).slice(0, n);
     remove(from, cards);
     to.hand.push(...cards);
     await emit('transfer', { from: from.seat, to: to.seat, cards, reason });
