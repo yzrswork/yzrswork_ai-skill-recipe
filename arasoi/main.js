@@ -1,0 +1,395 @@
+import { CARDS, SPECIALS, isKind, powerOf, worthOf, formatMoney, makeRng, playGame } from './engine.js';
+import { makeCpu } from './cpu.js';
+import { face, back } from './art.js';
+
+const $ = id => document.getElementById(id);
+const REDUCED = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const KINDS = ['attack', 'defense', 'gold'];
+const KIND_NAME = { attack: '攻撃', defense: '守備', gold: 'お金' };
+const CPU_NAMES = ['ヒガシ国', 'ニシ国', 'ミナミ国'];
+const NEVER = new Promise(() => {});
+const params = new URLSearchParams(location.search);
+const seed = params.has('seed') ? Number(params.get('seed')) : null;
+
+/* ---------- 設定 ---------- */
+const KEY = 'arasoi-settings';
+const opt = { total: 3, humans: 1, appeal: true, sound: true, fast: false };
+try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY))); } catch { /* 保存できない環境では毎回初期値 */ }
+const saveOpt = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)); } catch { /* 同上 */ } };
+
+/* ---------- 音 ---------- */
+let audio;
+function beep(notes, type = 'triangle') {
+  if (!opt.sound) return;
+  try {
+    audio ??= new AudioContext();
+    audio.resume();
+    notes.forEach(([freq, at, len]) => {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len);
+    });
+  } catch { /* 音が出せなくても遊べる */ }
+}
+const SFX = {
+  draw: () => beep([[520, 0, .08]]), attack: () => beep([[150, 0, .22], [95, .07, .3]], 'sawtooth'),
+  block: () => beep([[700, 0, .09], [940, .07, .14]]), event: () => beep([[330, 0, .2], [440, .13, .2], [587, .26, .4]]),
+  coin: () => beep([[880, 0, .07], [1175, .07, .2]]), out: () => beep([[300, 0, .2], [220, .18, .4]]),
+  win: () => beep([[523, 0, .2], [659, .15, .2], [784, .3, .5]]),
+};
+
+/* ---------- 部品 ---------- */
+const cardHtml = type => `<div class="card ${CARDS[type].kind}">${face(type)}</div>`;
+const backHtml = kind => `<div class="card back ${kind}">${back(kind)}</div>`;
+const row = html => `<div class="row${html.length > 4 ? ' many' : ''}">${html.join('')}</div>`;
+const sortHand = cards => [...cards].sort((a, b) => {
+  const [x, y] = [CARDS[a.type], CARDS[b.type]];
+  return KINDS.indexOf(x.kind) - KINDS.indexOf(y.kind) || (y.power ?? y.value) - (x.power ?? x.value) || a.id - b.id;
+});
+
+/* ---------- 1局の状態。やめたら id が進み、古い対局は止まる ---------- */
+let game = null, gameId = 0;
+const guard = id => async promise => { const v = await promise; return id === gameId ? v : NEVER; };
+const wait = ms => {
+  const id = gameId;
+  return new Promise(r => setTimeout(() => { if (id === gameId) r(); }, ms * (opt.fast ? .4 : 1)));
+};
+
+function showScreen(name) {
+  $('title').hidden = name !== 'title';
+  $('table').hidden = name !== 'table';
+}
+function cover(html) { $('cover').innerHTML = `<div class="panel">${html}</div>`; $('cover').hidden = false; }
+const uncover = () => { $('cover').hidden = true; };
+const tap = (root, selector) => new Promise(resolve => {
+  root.querySelectorAll(selector).forEach(b => b.addEventListener('click', () => resolve(b.dataset.v), { once: true }));
+});
+
+/* ---------- 描画 ---------- */
+let ui = {};
+function render() {
+  const { S } = game, me = S.players[game.view];
+  const live = p => S.current === p.seat && !S.over;
+  $('round').textContent = `${S.turn}手目`;
+  $('rivals').innerHTML = S.players.filter(p => p !== me).map(p => {
+    const counts = KINDS.map(k => `<span class="cnt ${k}"><i>${k === 'gold' ? '金' : KIND_NAME[k]}</i>${p.hand.filter(c => isKind(c, k)).length}</span>`).join('');
+    const on = ui.targets && p.alive;
+    return `<button class="rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}${on ? ' target' : ''}" data-seat="${p.seat}" ${on ? '' : 'disabled'}>
+      <span class="nm">${p.name}</span>${p.alive ? `<span class="counts">${counts}</span>` : '<span>脱落</span>'}</button>`;
+  }).join('');
+  $('decks').innerHTML = KINDS.map(k => {
+    const n = S.decks[k].length, on = ui.can?.[k];
+    return `<button class="deck${on ? ' on' : ''}${n ? '' : ' empty'}" data-deck="${k}" ${on ? '' : 'disabled'} aria-label="${KIND_NAME[k]}の山札 残り${n}枚">
+      ${backHtml(k)}<span class="n">${KIND_NAME[k]} ${n}</span></button>`;
+  }).join('');
+  $('mineHead').className = live(me) ? 'now' : '';
+  $('mineHead').innerHTML = `<span>${me.name}${me.alive ? '' : '（脱落）'}</span><span>所持金 ${formatMoney(worthOf(me.hand))}</span>`;
+  const hand = sortHand(me.hand), scroll = $('hand').scrollLeft;
+  $('hand').innerHTML = hand.map(c => {
+    const able = ui.pickable?.includes(c.id), sel = ui.selected?.includes(c.id);
+    return `<button class="card ${CARDS[c.type].kind}${able ? ' can' : ui.pickable?.length ? ' dim' : ''}${sel ? ' sel' : ''}" data-card="${c.id}"
+      aria-label="${CARDS[c.type].name}" aria-pressed="${!!sel}" ${able ? '' : 'disabled'}>${face(c.type)}</button>`;
+  }).join('');
+  // 枚数が増えたら重ねる。それでも入らなければ横に送れる
+  const cw = $('hand').firstElementChild?.offsetWidth || 76, room = $('hand').clientWidth - 8;
+  const gap = hand.length > 1 ? Math.min(6, Math.max(46 - cw, (room - cw * hand.length) / (hand.length - 1))) : 6;
+  $('hand').style.setProperty('--gap', `${gap}px`);
+  $('hand').scrollLeft = scroll;
+}
+const say = text => { $('log').textContent = text; };
+function stage(html, hot = false) {
+  $('stage').hidden = false;
+  $('stage').className = hot ? 'hot' : '';
+  $('stage').innerHTML = html;
+}
+const unstage = () => { $('stage').hidden = true; };
+
+async function fly(html, from, to) {
+  if (REDUCED || !from || !to) return;
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'fly'; el.innerHTML = html;
+  el.style.left = `${a.left}px`; el.style.top = `${a.top}px`;
+  document.body.append(el);
+  el.getBoundingClientRect();
+  el.style.transform = `translate(${b.left + b.width / 2 - a.left - 38}px,${b.top + b.height / 2 - a.top - 54}px) scale(.6)`;
+  el.style.opacity = '.4';
+  await wait(420);
+  el.remove();
+}
+const seatEl = seat => seat === game.view ? $('mine') : document.querySelector(`.rival[data-seat="${seat}"]`);
+const deckEl = kind => document.querySelector(`.deck[data-deck="${kind}"] .card`);
+
+/* ---------- 演出 ---------- */
+const nm = seat => game.S.players[seat].name;
+const mine = seat => seat === game.view;
+async function onEvent(e, S) {
+  game.S = S;
+  ui = {};
+  switch (e.type) {
+    case 'start':
+      render(); say(`${nm(e.first)}からスタート`); return wait(700);
+    case 'turn':
+      unstage(); render(); $('prompt').textContent = `${nm(e.seat)}の番`;
+      return wait(mine(e.seat) ? 0 : 450);
+    case 'pay':
+      SFX.coin(); say(`${nm(e.seat)}がお金を1枚払った`);
+      await fly(backHtml('gold'), seatEl(e.seat), deckEl('gold')); return render();
+    case 'draw':
+      SFX.draw(); say(`${nm(e.seat)}が${KIND_NAME[e.deck]}カードを引いた`);
+      await fly(backHtml(e.deck), deckEl(e.deck), seatEl(e.seat)); render();
+      if (!mine(e.seat)) return wait(350);
+      stage(`${cardHtml(e.card.type)}<p>${CARDS[e.card.type].text || `${CARDS[e.card.type].name}を引いた`}</p>`);
+      if (game.humans > 1) return confirm('次の人へ');
+      return wait(CARDS[e.card.type].special ? 2200 : 900);
+    case 'event': {
+      SFX.event(); render();
+      const hit = e.lost.filter(l => l.cards.length).map(l => `${nm(l.seat)} -${l.cards.length}枚`);
+      const safe = e.shielded.map(s => `${nm(s)}は非加盟国なので無効`);
+      say(`${nm(e.seat)}が「${CARDS[e.card.type].name}」を引いた`);
+      stage(`${cardHtml(e.card.type)}<h2>${CARDS[e.card.type].text}</h2><p>${[...hit, ...safe].join(' / ') || '影響なし'}</p>`, true);
+      return game.humans > 1 && mine(e.seat) ? confirm('次へ') : wait(2600);
+    }
+    case 'attack':
+      SFX.attack(); render(); say(`${nm(e.from)}が${nm(e.to)}を攻撃`);
+      game.strike = e.card.type;
+      stage(`<h2>${nm(e.from)} → ${nm(e.to)}</h2>${cardHtml(e.card.type)}`, true);
+      return wait(1100);
+    case 'appeal':
+      say(`${nm(e.seat)}が募集をかけた`); return wait(700);
+    case 'donate':
+      say(`${nm(e.from)}が${nm(e.to)}に1枚渡した`);
+      await fly(backHtml(CARDS[e.card.type].kind), seatEl(e.from), seatEl(e.to)); render(); return wait(300);
+    case 'defend': {
+      render();
+      const used = powerOf(e.cards), giver = e.net > 0 ? e.to : e.from;
+      const paid = Math.min(Math.abs(e.net), S.players[giver].hand.filter(c => isKind(c, 'gold')).length);
+      const text = e.net > 0 ? `${nm(e.to)}はお金を${paid}枚わたす` : e.net < 0 ? `返り討ち！ ${nm(e.from)}がお金を${paid}枚わたす` : 'ぴったり防いだ';
+      if (e.net <= 0) SFX.block();
+      stage(`<h2>攻撃 ${e.power} 対 守備 ${used}</h2>${row([cardHtml(game.strike), '<span class="vs">対</span>', ...(e.cards.length ? e.cards.map(c => cardHtml(c.type)) : ['<span class="vs">守備なし</span>'])])}<p>${text}</p>`, true);
+      say(text); return wait(1700);
+    }
+    case 'transfer': {
+      if (!e.cards.length) return;
+      SFX.coin(); render();
+      const open = mine(e.from) || mine(e.to);
+      const text = `${nm(e.from)} → ${nm(e.to)} お金${e.cards.length}枚`;
+      say(text);
+      stage(`<h2>${text}</h2>${row(e.cards.map(c => open ? cardHtml(c.type) : backHtml('gold')))}`);
+      return wait(open ? 1600 : 1000);
+    }
+    case 'out':
+      SFX.out(); render(); say(`${nm(e.seat)}はお金がなくなって脱落`);
+      stage(`<h2>${nm(e.seat)} 脱落</h2><p>お金カードが0枚になった</p>`, true);
+      return wait(1600);
+    case 'end':
+      unstage(); render(); return wait(500);
+  }
+}
+async function confirm(label) {
+  $('acts').innerHTML = `<button class="btn main">${label}</button>`;
+  await tap($('acts'), 'button');
+  $('acts').innerHTML = '';
+}
+
+/* ---------- 人の操作 ---------- */
+// 手札から選ぶ。cancel を渡したときだけ null で戻れる
+function choose({ prompt, cards, min, max = min, label, cancel }) {
+  return new Promise(resolve => {
+    let selected = [];
+    const done = v => { ui = {}; $('prompt').textContent = ''; $('acts').innerHTML = ''; $('hand').onclick = null; render(); resolve(v); };
+    const draw = () => {
+      ui = { pickable: cards.map(c => c.id), selected };
+      render();
+      $('prompt').textContent = prompt;
+      $('acts').innerHTML = `${cancel ? `<button class="btn" data-no>${cancel}</button>` : ''}<button class="btn main" data-ok ${selected.length < min ? 'disabled' : ''}>${label(cards.filter(c => selected.includes(c.id)))}</button>`;
+      $('acts').querySelector('[data-ok]').onclick = () => done(selected);
+      if (cancel) $('acts').querySelector('[data-no]').onclick = () => done(null);
+    };
+    $('hand').onclick = ev => {
+      const id = Number(ev.target.closest('[data-card]:not(:disabled)')?.dataset.card ?? NaN);
+      if (Number.isNaN(id)) return;
+      if (selected.includes(id)) selected = selected.filter(x => x !== id);
+      else if (max === 1) selected = [id];
+      else if (selected.length < max) selected = [...selected, id];
+      draw();
+    };
+    draw();
+  });
+}
+
+function chooseMove(view, can) {
+  return new Promise(resolve => {
+    const attacks = view.hand.filter(c => isKind(c, 'attack'));
+    let card = null;
+    const done = v => { ui = {}; $('hand').onclick = $('decks').onclick = $('rivals').onclick = null; $('prompt').textContent = ''; $('acts').innerHTML = ''; render(); resolve(v); };
+    const draw = () => {
+      ui = { can: card === null ? can : null, pickable: attacks.map(c => c.id), selected: [card], targets: card !== null };
+      render();
+      $('prompt').textContent = card !== null ? '攻撃する相手をえらぶ'
+        : `山札を1枚引く${attacks.length ? '、または攻撃カードをえらぶ' : ''}${can.defense ? '' : '（守備を引くにはお金2枚以上）'}`;
+      $('acts').innerHTML = card !== null ? '<button class="btn">えらび直す</button>' : '';
+      if (card !== null) $('acts').firstChild.onclick = () => { card = null; draw(); };
+    };
+    $('hand').onclick = ev => {
+      const el = ev.target.closest('[data-card]:not(:disabled)');
+      if (!el) return;
+      const id = Number(el.dataset.card);
+      card = card === id ? null : id;
+      draw();
+    };
+    $('decks').onclick = ev => { const el = ev.target.closest('.deck:not(:disabled)'); if (el) done({ action: el.dataset.deck }); };
+    $('rivals').onclick = ev => { const el = ev.target.closest('.rival:not(:disabled)'); if (el) done({ action: 'strike', card, target: Number(el.dataset.seat) }); };
+    draw();
+  });
+}
+
+async function handOverPhone(seat) {
+  if (game.humans < 2 || game.holder === seat) return;
+  cover(`<p>スマホを渡してね</p><h2>${nm(seat)}さん</h2><p>ほかの人は見ないでね</p><button class="btn main" data-v="ok">手札を見る</button>`);
+  await tap($('cover'), '[data-v]');
+  game.holder = game.view = seat;
+  render(); uncover();
+}
+
+const human = {
+  async decide(view, req) {
+    await handOverPhone(view.seat);
+    const gold = view.hand.filter(c => isKind(c, 'gold'));
+    if (req.type === 'turn') {
+      for (;;) {
+        const move = await chooseMove(view, req.can);
+        if (move.action !== 'defense') return move;
+        const pay = await choose({ prompt: '払うお金カードを1枚えらぶ（金額は関係なし）', cards: gold, min: 1, label: () => '払って守備を引く', cancel: 'やめる' });
+        if (pay) return { action: 'defense', pay: pay[0] };
+      }
+    }
+    if (req.type === 'defend') {
+      return choose({ prompt: `${nm(req.from)}から攻撃 ${req.power}。守備カードは何枚でも使える`, cards: view.hand.filter(c => isKind(c, 'defense')), min: 0, max: Infinity,
+        label: s => s.length ? `守備 ${powerOf(s)} で守る` : '守らない' });
+    }
+    if (req.type === 'give') {
+      return choose({ prompt: `${nm(req.to)}に渡すお金カードを${req.n}枚えらぶ`, cards: gold, min: req.n, label: s => `渡す（${s.length}/${req.n}枚）` });
+    }
+    if (req.type === 'donate') {
+      return choose({ prompt: `${nm(req.to)}が募集中。1枚わたす`, cards: view.hand.filter(c => req.allowed.includes(c.id)), min: 1, label: () => '渡す' });
+    }
+    // appeal
+    $('prompt').textContent = '連続で攻撃された！ 攻撃した人以外から1枚ずつ募集できる';
+    $('acts').innerHTML = '<button class="btn" data-v="">しない</button><button class="btn main" data-v="1">募集する</button>';
+    const yes = await tap($('acts'), '[data-v]');
+    $('prompt').textContent = ''; $('acts').innerHTML = '';
+    return !!yes;
+  },
+};
+
+/* ---------- 進行 ---------- */
+const HANDS = ['グー', 'チョキ', 'パー'];
+async function janken(names, humans, rng, keep) {
+  if (humans > 1) {
+    cover(`<h2>みんなでじゃんけん</h2><p>勝った人をえらぶ。その人から時計回り</p>${names.map((n, i) => `<button class="btn" data-v="${i}">${n}</button>`).join('')}`);
+    return Number(await keep(tap($('cover'), '[data-v]')));
+  }
+  let left = names.map((_, i) => i), head = '勝った人からはじまる';
+  while (left.length > 1) {
+    let my = null;
+    if (left[0] === 0) {
+      cover(`<h2>じゃんけん</h2><p>${head}</p><div class="hands">${HANDS.map((h, i) => `<button class="btn" data-v="${i}">${h}</button>`).join('')}</div>`);
+      my = Number(await keep(tap($('cover'), '[data-v]')));
+    }
+    const hands = left.map(i => i === 0 ? my : Math.floor(rng() * 3));
+    const kinds = [...new Set(hands)];
+    // グー0 チョキ1 パー2。x は x+1 に勝つ
+    const win = kinds.length === 2 ? ((kinds[0] + 1) % 3 === kinds[1] ? kinds[0] : kinds[1]) : null;
+    const shown = left.map((i, k) => `${names[i]}: ${HANDS[hands[k]]}`).join('<br>');
+    if (win !== null) left = left.filter((_, k) => hands[k] === win);
+    head = win === null ? 'あいこ。もう一回' : '勝った人どうしでもう一回';
+    cover(`<h2>${left.length > 1 ? head : `${names[left[0]]}から！`}</h2><p>${shown}</p>`);
+    await keep(wait(1300));
+  }
+  return left[0];
+}
+
+async function start() {
+  const id = ++gameId, keep = guard(id);
+  const total = opt.total, humans = Math.min(opt.humans, total);
+  const rng = makeRng(seed ?? crypto.getRandomValues(new Uint32Array(1))[0]);
+  const names = Array.from({ length: total }, (_, i) => i < humans ? (humans > 1 ? `プレイヤー${i + 1}` : 'あなた') : CPU_NAMES[i - humans]);
+  const first = await janken(names, humans, rng, keep);
+  uncover(); unstage();
+  $('acts').innerHTML = ''; $('prompt').textContent = '';
+  const opener = first < humans ? first : 0;
+  game = { humans, view: opener, holder: null, S: null };
+  showScreen('table');
+  if (humans > 1) cover('');
+  const cpu = makeCpu(rng);
+  const agents = names.map((_, i) => ({ decide: (view, req) => keep((i < humans ? human : cpu).decide(view, req)) }));
+  const result = await playGame({
+    names, first, agents, rng, appeal: opt.appeal,
+    onEvent: async (e, S) => {
+      if (id !== gameId) return NEVER;
+      if (e.type === 'start') { game.S = S; await keep(handOverPhone(opener)); }
+      return keep(onEvent(e, S));
+    },
+  });
+  if (id === gameId) showResult(result);
+}
+
+function showResult({ winners, reason, table }) {
+  const names = winners.map(nm);
+  if (winners.length) SFX.win();
+  const head = !names.length ? '全員脱落。勝者なし' : names.length > 1 ? `${names.join('と')}が同点で勝ち` : `${names[0]}の勝ち！`;
+  const order = [...table].sort((a, b) => b.alive - a.alive || b.worth - a.worth);
+  cover(`<h2>${head}</h2><p>${reason === 'empty' ? 'お金の山札がなくなって終了' : '最後まで残って終了'}</p>
+    <ol class="rank">${order.map(p => `<li class="${winners.includes(p.seat) ? 'win' : ''}"><div class="top"><span>${p.name}</span><span>${p.alive ? formatMoney(p.worth) : '脱落'}</span></div>
+      ${p.gold.length ? `<div class="row">${sortHand(p.gold).map(c => cardHtml(c.type)).join('')}</div>` : ''}</li>`).join('')}</ol>
+    <button class="btn main" data-v="again">もう一度</button><button class="btn" data-v="title">タイトルへ</button>`);
+  $('cover').scrollTop = 0;
+  tap($('cover'), '[data-v]').then(v => v === 'again' ? start() : toTitle());
+}
+
+function toTitle() { gameId++; ui = {}; document.querySelectorAll('.fly').forEach(el => el.remove()); uncover(); unstage(); showScreen('title'); drawSetup(); }
+
+/* ---------- タイトルとルール ---------- */
+function drawSetup() {
+  opt.humans = Math.min(opt.humans, opt.total);
+  const seg = (id, key, values, unit) => {
+    $(id).innerHTML = values.map(v => `<button type="button" data-n="${v}" aria-pressed="${opt[key] === v}">${v}${unit}</button>`).join('');
+    $(id).onclick = ev => { const b = ev.target.closest('[data-n]'); if (b) { opt[key] = Number(b.dataset.n); saveOpt(); drawSetup(); } };
+  };
+  seg('optTotal', 'total', [2, 3, 4], '人');
+  seg('optHuman', 'humans', [1, 2, 3, 4].slice(0, opt.total), '人');
+  $('optAppeal').checked = opt.appeal;
+  $('optAppeal').disabled = opt.total < 3;
+}
+function drawChips() {
+  $('sound').textContent = opt.sound ? '音あり' : '音なし';
+  $('speed').textContent = opt.fast ? 'はやい' : 'ふつう';
+}
+document.querySelector('.rulesBody').innerHTML = `
+  <h2>ルール</h2>
+  <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li></ul>
+  <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚</li></ul>
+  <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
+  <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
+  <h3>攻撃と守備</h3><ul><li>守備カードは何枚でも使える</li><li>攻撃が上回った数だけ、守った人がお金カードを渡す</li><li>守備が上回った数だけ、攻撃した人がお金カードを渡す</li>
+  <li>どのカードを渡すかは、渡す人が選ぶ</li><li>使ったカードは破棄。山札には戻らない</li></ul>
+  <h3>募集（案その1）</h3><ul><li>自分の番が来る前に2回以上攻撃されたら、2回目から募集できる</li><li>攻撃した人以外の全員から、カードを1枚ずつもらう。どれを渡すかは渡す人が選ぶ</li><li>最後のお金1枚は渡さなくてよい</li></ul>
+  <h3>カード（全50枚）</h3><div class="gallery">${Object.entries(CARDS).map(([t, c]) => `<div>${cardHtml(t)}<b>${c.special ? '3種で1枚' : `${c.count}枚`}</b>${c.text || ''}</div>`).join('')}</div>`;
+document.querySelectorAll('[data-rules]').forEach(b => { b.onclick = () => { $('rules').showModal(); document.querySelector('.rulesBody').scrollTop = 0; }; });
+$('rulesClose').onclick = () => $('rules').close();
+$('fan').innerHTML = ['def2', 'atk4', 'g100', 'evAlien', SPECIALS[0]].map((t, i) =>
+  cardHtml(t).replace('<div ', `<div style="transform:translate(${(i - 2) * 62}px,${Math.abs(i - 2) * 7}px) rotate(${(i - 2) * 7}deg)" `)).join('');
+$('optAppeal').onchange = ev => { opt.appeal = ev.target.checked; saveOpt(); };
+$('setup').onsubmit = ev => { ev.preventDefault(); start(); };
+$('sound').onclick = () => { opt.sound = !opt.sound; saveOpt(); drawChips(); };
+$('speed').onclick = () => { opt.fast = !opt.fast; saveOpt(); drawChips(); };
+let quitArmed = 0;
+$('quit').onclick = () => {
+  if (Date.now() - quitArmed < 3000) { quitArmed = 0; $('quit').textContent = 'やめる'; return toTitle(); }
+  quitArmed = Date.now(); $('quit').textContent = '本当に？';
+  setTimeout(() => { $('quit').textContent = 'やめる'; }, 3000);
+};
+addEventListener('resize', () => { if (game?.S && !$('table').hidden) render(); });
+drawSetup(); drawChips();

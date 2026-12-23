@@ -37,6 +37,7 @@ State source: [.github/yzrs-repository.yml](.github/yzrs-repository.yml).
 | `virus-busters/` | ウィルスバスターズ | iPhone向け縦持ちディフェンスゲーム（全20ステージ・図鑑50種）。ルートの `virus-busters.html` はリダイレクトのみ |
 | `bikey/index.html` | bikey / Bike Commute Action | 毎朝の通学路を自転車で駆け抜ける横スクロールアクション。日を追うごとに道が険しくなる。単一HTML（PWA非対応）。企画メモは `bikey/PLAN.md`。 |
 | `pinokun/` | ぴの君 / Pino-kun | 茶色いアイスのピノの姿をした「ぴの君」が、家の中の部屋を舞台に白い敵と戦う枠内バトルアクション。落ちている「アイスの棒」を取った10秒間だけ敵をたおせ、持っていないと触れられた時点でゲームオーバー。ときどき天井から降ってくるアイスのピノを取ると敵が1秒止まる。規定数（やさしい2体／ふつう5体／むずかしい10体）をたおすとクリア演出のあとホーム画面へ戻り、報酬の「ピノ」でトップ画面左のガチャを回してお助けアイテム全7種を集められる。部屋はクリアごとにローテーション。フローティングスティック／十字キー／矢印キー操作、設定で難易度・音・操作方法を変更可。iPhone Safariファースト、ホーム画面追加・オフライン対応。 |
+| `arasoi/` | 争いのない世界（仮） | 攻撃、守備、お金の50枚で遊ぶカードゲーム。2〜4人（CPU戦、または1台を回して遊ぶ）。最後に一番お金を持っていた人の勝ち。ルールと未決事項は `arasoi/README.md`。PWA非対応。 |
 | `kuku/` | 九九クエスト / Kuku Quest | 小学2年生向けの九九3択アプリ。2〜9の段から10問を出題し、誤答後も選び直せる。九九の塔の10ステップ、クリスタルで解放する20個の称号バッジと着せ替え、1〜3つ星のクリア結果、一発正解数・連続正解・端末内の自己ベストを記録。iPhone Safari対応、効果音は任意でON。 |
 | `x-bookmark-logger.html` | X Bookmark Logger | Xのブックマークを自動でGitHub上のObsidian VaultにMarkdown保存するユーザースクリプト（導入ガイド + `x-bookmark-logger.user.js`。PCのユーザースクリプトマネージャー専用） |
 | `note-pv-logger.html` | note PV Logger | noteの全記事のビュー数をダッシュボードAPIから取得し、CSV/TSV/Markdownで書き出すユーザースクリプトの導入ガイド（`note-pv-logger.user.js` / `note-pv-md-logger.user.js`）。トークン不要 |
