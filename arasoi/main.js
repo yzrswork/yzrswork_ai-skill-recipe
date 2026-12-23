@@ -73,10 +73,9 @@ function render() {
   const live = p => S.current === p.seat && !S.over;
   $('round').textContent = `${S.turn}手目`;
   $('rivals').innerHTML = S.players.filter(p => p !== me).map(p => {
-    const counts = KINDS.map(k => `<span class="cnt ${k}"><i>${k === 'gold' ? '金' : KIND_NAME[k]}</i>${p.hand.filter(c => isKind(c, k)).length}</span>`).join('');
     const on = ui.targets && p.alive;
     return `<button class="rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}${on ? ' target' : ''}" data-seat="${p.seat}" ${on ? '' : 'disabled'}>
-      <span class="nm">${p.name}</span>${p.alive ? `<span class="counts">${counts}</span>` : '<span>脱落</span>'}</button>`;
+      <span class="nm">${p.name}</span>${p.alive ? `<span class="total">手札 <b>${p.hand.length}</b>枚</span>` : '<span>脱落</span>'}</button>`;
   }).join('');
   $('decks').innerHTML = KINDS.map(k => {
     const n = S.decks[k].length, on = ui.can?.[k];
@@ -160,7 +159,9 @@ async function onEvent(e, S) {
       say(`${nm(e.seat)}が募集をかけた`); return wait(700);
     case 'donate':
       say(`${nm(e.from)}が${nm(e.to)}に1枚渡した`);
-      await fly(backHtml(CARDS[e.card.type].kind), seatEl(e.from), seatEl(e.to)); render(); return wait(300);
+      // 種類が分かるのは、渡した人ともらった人だけ
+      if (mine(e.from) || mine(e.to)) await fly(backHtml(CARDS[e.card.type].kind), seatEl(e.from), seatEl(e.to));
+      render(); return wait(500);
     case 'defend': {
       render();
       const used = powerOf(e.cards), giver = e.net > 0 ? e.to : e.from;
@@ -373,6 +374,7 @@ document.querySelector('.rulesBody').innerHTML = `
   <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚</li></ul>
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
   <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
+  <h3>相手の手札</h3><ul><li>見えるのは合計の枚数だけ。種類も中身も分からない</li></ul>
   <h3>攻撃と守備</h3><ul><li>守備カードは何枚でも使える</li><li>攻撃が上回った数だけ、守った人がお金カードを渡す</li><li>守備が上回った数だけ、攻撃した人がお金カードを渡す</li>
   <li>どのお金カードが渡るかは、どちらの場合もランダム</li><li>使ったカードは破棄。山札には戻らない</li></ul>
   <h3>募集（案その1）</h3><ul><li>自分の番が来る前に2回以上攻撃されたら、2回目から募集できる</li><li>攻撃した人以外の全員から、カードを1枚ずつもらう。どれを渡すかは渡す人が選ぶ</li><li>最後のお金1枚は渡さなくてよい</li></ul>

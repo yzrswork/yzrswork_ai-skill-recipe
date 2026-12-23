@@ -91,10 +91,8 @@ export async function playGame({ names, first = 0, agents, rng, appeal = true, o
     seat,
     hand: [...players[seat].hand],
     players: players.map(p => ({
-      seat: p.seat, name: p.name, alive: p.alive,
-      attack: p.hand.filter(c => isKind(c, 'attack')).length,
-      defense: p.hand.filter(c => isKind(c, 'defense')).length,
-      gold: gold(p).length,
+      // 相手の手札は合計の枚数だけ。種類も中身も渡さない（CPU も人と同じ条件）
+      seat: p.seat, name: p.name, alive: p.alive, cards: p.hand.length,
     })),
     decks: { attack: decks.attack.length, defense: decks.defense.length, gold: decks.gold.length },
   });

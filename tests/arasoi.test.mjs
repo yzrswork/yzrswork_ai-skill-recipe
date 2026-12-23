@@ -88,6 +88,18 @@ test('渡るお金カードはランダム。攻撃でも返り討ちでも、�
   }
 });
 
+test('判断する側に渡る情報に、相手の手札の種類や中身が入っていない', async () => {
+  const rng = makeRng(5), cpu = makeCpu(rng);
+  let seen = 0;
+  const spy = { decide: (view, req) => {
+    for (const p of view.players) assert.deepEqual(Object.keys(p).sort(), ['alive', 'cards', 'name', 'seat']);
+    seen++;
+    return cpu.decide(view, req);
+  } };
+  await playGame({ names: ['A', 'B', 'C'], agents: [spy, spy, spy], rng });
+  assert.ok(seen > 5);
+});
+
 test('同じ種からは同じ対局になる', async () => {
   const log = async () => { const out = []; await run(4, 77, { onEvent: e => { out.push(JSON.stringify(e)); } }); return out; };
   assert.deepEqual(await log(), await log());

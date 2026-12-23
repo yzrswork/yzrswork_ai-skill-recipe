@@ -1,7 +1,9 @@
-// CPU の判断。見えているもの（自分の手札、相手の枚数、山札の残り）だけで決める。
+// CPU の判断。見えているもの（自分の手札、相手の合計枚数、山札の残り）だけで決める。
 import { CARDS, isKind, powerOf } from './engine.js';
 
-const AVG_DEFENSE = 1.4;
+// 相手の手札は合計枚数しか見えないので、内訳は平均で見積もる
+const GUESS_DEFENSE = 0.4; // 手札1枚あたりの守備力
+const GUESS_GOLD = 0.6; // 手札1枚あたりのお金の枚数
 const value = c => CARDS[c.type].value;
 const cheapFirst = cards => [...cards].sort((a, b) => value(a) - value(b));
 
@@ -28,8 +30,9 @@ export function makeCpu(rng) {
       for (const card of view.hand.filter(c => isKind(c, 'attack'))) {
         for (const t of view.players) {
           if (!t.alive || t.seat === view.seat) continue;
-          const net = CARDS[card.type].power - t.defense * AVG_DEFENSE;
-          const gain = Math.min(net, t.gold) + (net >= t.gold ? 1.5 : 0) + rng() * 0.8;
+          const net = CARDS[card.type].power - t.cards * GUESS_DEFENSE;
+          const gold = Math.max(1, t.cards * GUESS_GOLD);
+          const gain = Math.min(net, gold) + (net >= gold ? 1.5 : 0) + rng() * 0.8;
           if (!best || gain > best.gain) best = { gain, card: card.id, target: t.seat };
         }
       }
