@@ -23,6 +23,7 @@ export const CARDS = {
 };
 export const SPECIALS = ['gDebt', 'gOut', 'gOil'];
 export const START_GOLD = 2;
+export const DUEL_REMOVED_GOLD = 5; // 2人戦だけ、始める前にランダムで抜くお金カードの枚数
 
 export const isKind = (card, kind) => CARDS[card.type].kind === kind;
 export const powerOf = cards => cards.reduce((s, c) => s + CARDS[c.type].power, 0);
@@ -77,9 +78,11 @@ export function buildDecks(rng) {
  */
 export async function playGame({ names, first = 0, agents, rng, appeal = true, onEvent = () => {} }) {
   const decks = buildDecks(rng);
+  // 山札は混ぜてあるので、上から抜けばランダムになる。特殊お金札が抜けることもある
+  const removed = names.length === 2 ? decks.gold.splice(0, DUEL_REMOVED_GOLD) : [];
   const discard = [];
   const players = names.map((name, seat) => ({ seat, name, hand: [], alive: true, hits: 0 }));
-  const S = { players, decks, discard, turn: 0, current: first, over: false };
+  const S = { players, decks, discard, removed, turn: 0, current: first, over: false };
 
   const gold = p => p.hand.filter(c => isKind(c, 'gold'));
   const living = () => players.filter(p => p.alive);
