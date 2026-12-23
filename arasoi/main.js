@@ -270,9 +270,6 @@ const human = {
       return choose({ prompt: `${nm(req.from)}から攻撃 ${req.power}。守備カードは何枚でも使える`, cards: view.hand.filter(c => isKind(c, 'defense')), min: 0, max: Infinity,
         label: s => s.length ? `守備 ${powerOf(s)} で守る` : '守らない' });
     }
-    if (req.type === 'give') {
-      return choose({ prompt: `${nm(req.to)}に渡すお金カードを${req.n}枚えらぶ`, cards: gold, min: req.n, label: s => `渡す（${s.length}/${req.n}枚）` });
-    }
     if (req.type === 'donate') {
       return choose({ prompt: `${nm(req.to)}が募集中。1枚わたす`, cards: view.hand.filter(c => req.allowed.includes(c.id)), min: 1, label: () => '渡す' });
     }
@@ -377,7 +374,7 @@ document.querySelector('.rulesBody').innerHTML = `
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
   <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
   <h3>攻撃と守備</h3><ul><li>守備カードは何枚でも使える</li><li>攻撃が上回った数だけ、守った人がお金カードを渡す</li><li>守備が上回った数だけ、攻撃した人がお金カードを渡す</li>
-  <li>どのカードを渡すかは、渡す人が選ぶ</li><li>使ったカードは破棄。山札には戻らない</li></ul>
+  <li>どのお金カードが渡るかは、どちらの場合もランダム</li><li>使ったカードは破棄。山札には戻らない</li></ul>
   <h3>募集（案その1）</h3><ul><li>自分の番が来る前に2回以上攻撃されたら、2回目から募集できる</li><li>攻撃した人以外の全員から、カードを1枚ずつもらう。どれを渡すかは渡す人が選ぶ</li><li>最後のお金1枚は渡さなくてよい</li></ul>
   <h3>カード（全50枚）</h3><div class="gallery">${Object.entries(CARDS).map(([t, c]) => `<div>${cardHtml(t)}<b>${c.special ? '3種で1枚' : `${c.count}枚`}</b>${c.text || ''}</div>`).join('')}</div>`;
 document.querySelectorAll('[data-rules]').forEach(b => { b.onclick = () => { $('rules').showModal(); document.querySelector('.rulesBody').scrollTop = 0; }; });

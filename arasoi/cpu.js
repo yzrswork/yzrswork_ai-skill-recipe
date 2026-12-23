@@ -46,8 +46,8 @@ export function makeCpu(rng) {
   function defend(view, { power }) {
     const gold = view.hand.filter(c => isKind(c, 'gold'));
     const shields = view.hand.filter(c => isKind(c, 'defense'));
-    // -1兆を押しつけられるなら、わざと受ける
-    if (gold.some(c => c.type === 'gDebt') && gold.length > power) return [];
+    // -1兆が相手に渡る見込みが半分以上あるなら、わざと受ける
+    if (gold.some(c => c.type === 'gDebt') && gold.length > power && power * 2 >= gold.length) return [];
     const cover = smallestCover(shields, power);
     if (cover) return cover.map(c => c.id);
     // 守りきれないときは、生き残れるか損が減るときだけ全部出す
@@ -70,8 +70,7 @@ export function makeCpu(rng) {
       if (req.type === 'turn') return turn(view, req);
       if (req.type === 'defend') return defend(view, req);
       if (req.type === 'appeal') return true;
-      if (req.type === 'donate') return donate(view, req);
-      return cheapFirst(view.hand.filter(c => isKind(c, 'gold'))).slice(0, req.n).map(c => c.id);
+      return donate(view, req);
     },
   };
 }
