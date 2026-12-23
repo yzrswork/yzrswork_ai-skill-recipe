@@ -38,7 +38,7 @@ test('1500局: 必ず終わり、カードは常に50枚で、ルールどおり
   for (const n of [2, 3, 4]) for (let s = 0; s < 500; s++) {
     let pending = null;
     const r = await run(n, s, { appeal: s % 2 === 0, onEvent: (e, S) => {
-      const all = [...S.players.flatMap(p => p.hand), ...S.discard, ...S.decks.attack, ...S.decks.defense, ...S.decks.gold];
+      const all = [...S.players.flatMap(p => p.hand), ...S.discard, ...S.removed, ...S.decks.attack, ...S.decks.defense, ...S.decks.gold];
       if (e.type !== 'pay') assert.equal(new Set(all.map(c => c.id)).size, 50, `${e.type} seed ${s}`);
       if (e.type === 'turn') {
         assert.ok(S.turn < 200);
@@ -98,6 +98,21 @@ test('判断する側に渡る情報に、相手の手札の種類や中身が�
   } };
   await playGame({ names: ['A', 'B', 'C'], agents: [spy, spy, spy], rng });
   assert.ok(seen > 5);
+});
+
+test('2人戦だけ、お金カードをランダムで5枚抜く', async () => {
+  const types = new Set();
+  for (const n of [2, 3, 4]) for (let s = 0; s < 200; s++) {
+    await run(n, s, { onEvent: (e, S) => {
+      if (e.type !== 'start') return;
+      const out = n === 2 ? 5 : 0;
+      assert.equal(S.removed.length, out);
+      assert.ok(S.removed.every(c => isKind(c, 'gold')));
+      assert.equal(S.decks.gold.length, 20 - out - n * 2);
+      S.removed.forEach(c => types.add(c.type));
+    } });
+  }
+  assert.equal(types.size, 6, '金額にも特殊札にもかたよらず抜ける');
 });
 
 test('同じ種からは同じ対局になる', async () => {

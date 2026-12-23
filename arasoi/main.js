@@ -128,7 +128,7 @@ async function onEvent(e, S) {
   ui = {};
   switch (e.type) {
     case 'start':
-      render(); say(`${nm(e.first)}からスタート`); return wait(700);
+      render(); say(`${S.removed.length ? `お金カード${S.removed.length}枚を抜いた。` : ''}${nm(e.first)}からスタート`); return wait(S.removed.length ? 1500 : 700);
     case 'turn':
       unstage(); render(); $('prompt').textContent = `${nm(e.seat)}の番`;
       return wait(mine(e.seat) ? 0 : 450);
@@ -371,7 +371,7 @@ function drawChips() {
 document.querySelector('.rulesBody').innerHTML = `
   <h2>ルール</h2>
   <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li></ul>
-  <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚</li></ul>
+  <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
   <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
   <h3>相手の手札</h3><ul><li>見えるのは合計の枚数だけ。種類も中身も分からない</li></ul>
