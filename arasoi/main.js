@@ -13,7 +13,7 @@ const seed = params.has('seed') ? Number(params.get('seed')) : null;
 
 /* ---------- 設定 ---------- */
 const KEY = 'arasoi-settings';
-const opt = { total: 3, humans: 1, appeal: true, sound: true, fast: false };
+const opt = { total: 3, humans: 1, janken: false, appeal: true, sound: true, fast: false };
 try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY))); } catch { /* 保存できない環境では毎回初期値 */ }
 const saveOpt = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)); } catch { /* 同上 */ } };
 
@@ -128,7 +128,9 @@ async function onEvent(e, S) {
   ui = {};
   switch (e.type) {
     case 'start':
-      render(); say(`${S.removed.length ? `お金カード${S.removed.length}枚を抜いた。` : ''}${nm(e.first)}からスタート`); return wait(S.removed.length ? 1500 : 700);
+      render(); say(`${S.removed.length ? `お金カード${S.removed.length}枚を抜いた。` : ''}${nm(e.first)}からスタート`);
+      stage(`<h2>${nm(e.first)}からスタート</h2>${S.removed.length ? `<p>お金カードを${S.removed.length}枚抜いた</p>` : ''}`);
+      return wait(S.removed.length ? 1300 : 900);
     case 'turn':
       unstage(); render(); $('prompt').textContent = `${nm(e.seat)}の番`;
       return wait(mine(e.seat) ? 0 : 450);
@@ -315,7 +317,7 @@ async function start() {
   const total = opt.total, humans = Math.min(opt.humans, total);
   const rng = makeRng(seed ?? crypto.getRandomValues(new Uint32Array(1))[0]);
   const names = Array.from({ length: total }, (_, i) => i < humans ? (humans > 1 ? `プレイヤー${i + 1}` : 'あなた') : CPU_NAMES[i - humans]);
-  const first = await janken(names, humans, rng, keep);
+  const first = opt.janken ? await janken(names, humans, rng, keep) : Math.floor(rng() * total);
   uncover(); unstage();
   $('acts').innerHTML = ''; $('prompt').textContent = '';
   const opener = first < humans ? first : 0;
@@ -360,6 +362,8 @@ function drawSetup() {
   };
   seg('optHuman', [1, 2, 3, 4], opt.humans, () => true, n => { opt.humans = n; opt.total = Math.min(4, Math.max(2, n + cpus)); });
   seg('optCpu', [0, 1, 2, 3], cpus, n => n + opt.humans >= 2 && n + opt.humans <= 4, n => { opt.total = opt.humans + n; });
+  $('optFirst').innerHTML = [[false, 'ランダム'], [true, 'じゃんけん']].map(([v, t]) => `<button type="button" data-j="${v}" aria-pressed="${opt.janken === v}">${t}</button>`).join('');
+  $('optFirst').onclick = ev => { const b = ev.target.closest('[data-j]'); if (b) { opt.janken = b.dataset.j === 'true'; saveOpt(); drawSetup(); } };
   $('go').textContent = `はじめる（人間${opt.humans}人${cpus ? ` と CPU${cpus}人` : ''}）`;
   $('optAppeal').checked = opt.appeal;
   $('optAppeal').disabled = opt.total < 3;
@@ -371,6 +375,7 @@ function drawChips() {
 document.querySelector('.rulesBody').innerHTML = `
   <h2>ルール</h2>
   <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li></ul>
+  <h3>はじめの人</h3><ul><li>ランダムで決めるか、じゃんけんで決めるかを選べる。そこから時計回り</li></ul>
   <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
   <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
