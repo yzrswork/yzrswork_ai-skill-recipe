@@ -24,10 +24,10 @@ small{display:block;font-size:12px;color:var(--muted);line-height:1.4}
 .fan{position:relative;height:130px;width:100%;flex:none}
 .fan .card{position:absolute;left:50%;top:14px;margin-left:calc(var(--cw)/-2)}
 #setup{width:100%;max-width:400px;display:grid;gap:12px}
-fieldset{border:0;display:grid;grid-template-columns:112px 1fr;align-items:center}
+fieldset{border:0;display:grid;grid-template-columns:clamp(92px,30%,112px) 1fr;align-items:center}
 legend{float:left;font-weight:700;line-height:1.3}
 .seg{display:flex;gap:8px}
-.seg button{flex:1;min-height:46px;border:2.5px solid var(--ink);border-radius:10px;font-weight:700;background:var(--paper)}
+.seg button{flex:1 0 auto;white-space:nowrap;padding:0 2px;font-size:min(16px,4.2vw);min-height:46px;border:2.5px solid var(--ink);border-radius:10px;font-weight:700;background:var(--paper)}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 .seg button:disabled{opacity:.35}
 .check{display:flex;gap:12px;align-items:center;font-weight:700;line-height:1.35;min-height:48px}
