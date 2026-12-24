@@ -29,6 +29,13 @@ export const isKind = (card, kind) => CARDS[card.type].kind === kind;
 export const powerOf = cards => cards.reduce((s, c) => s + CARDS[c.type].power, 0);
 export const worthOf = cards => cards.reduce((s, c) => s + (CARDS[c.type].value || 0), 0);
 
+// 手札を町の様子に置き換える。正確な枚数が分かるのは攻撃（兵隊の数）だけで、お金と守備は3段階
+export function townOf(hand) {
+  const count = kind => hand.filter(c => isKind(c, kind)).length;
+  const money = count('gold'), defense = count('defense');
+  return { money: money >= 6 ? 2 : money >= 3 ? 1 : 0, defense: defense >= 4 ? 2 : defense >= 1 ? 1 : 0, soldiers: count('attack') };
+}
+
 export function formatMoney(units) {
   if (units === 0) return '0円';
   const sign = units < 0 ? '-' : '';
@@ -94,8 +101,8 @@ export async function playGame({ names, first = 0, agents, rng, appeal = true, o
     seat,
     hand: [...players[seat].hand],
     players: players.map(p => ({
-      // 相手の手札は合計の枚数だけ。種類も中身も渡さない（CPU も人と同じ条件）
-      seat: p.seat, name: p.name, alive: p.alive, cards: p.hand.length,
+      // 相手について分かるのは、手札の合計枚数と町の様子だけ（CPU も人と同じ条件）
+      seat: p.seat, name: p.name, alive: p.alive, cards: p.hand.length, town: townOf(p.hand),
     })),
     decks: { attack: decks.attack.length, defense: decks.defense.length, gold: decks.gold.length },
   });

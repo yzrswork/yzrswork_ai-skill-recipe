@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CARDS, SPECIALS, buildDecks, formatMoney, isKind, makeRng, playGame } from '../arasoi/engine.js';
+import { CARDS, SPECIALS, buildDecks, formatMoney, isKind, makeRng, playGame, townOf } from '../arasoi/engine.js';
 import { makeCpu } from '../arasoi/cpu.js';
 
 const run = async (n, seed, { appeal = true, onEvent } = {}) => {
@@ -88,11 +88,12 @@ test('渡るお金カードはランダム。攻撃でも返り討ちでも、�
   }
 });
 
-test('判断する側に渡る情報に、相手の手札の種類や中身が入っていない', async () => {
+test('判断する側に渡る情報に、相手の手札の中身や、お金と守備の枚数が入っていない', async () => {
   const rng = makeRng(5), cpu = makeCpu(rng);
   let seen = 0;
   const spy = { decide: (view, req) => {
-    for (const p of view.players) assert.deepEqual(Object.keys(p).sort(), ['alive', 'cards', 'name', 'seat']);
+    for (const p of view.players) assert.deepEqual(Object.keys(p).sort(), ['alive', 'cards', 'name', 'seat', 'town']);
+    for (const p of view.players) assert.ok(p.town.money <= 2 && p.town.defense <= 2 && Object.keys(p.town).length === 3);
     seen++;
     return cpu.decide(view, req);
   } };
@@ -113,6 +114,13 @@ test('2人戦だけ、お金カードをランダムで5枚抜く', async () => 
     } });
   }
   assert.equal(types.size, 6, '金額にも特殊札にもかたよらず抜ける');
+});
+
+test('町の様子の区切り', () => {
+  const hand = (gold, defense, attack) => [...Array(gold).fill('g10'), ...Array(defense).fill('def1'), ...Array(attack).fill('atk2')].map((type, id) => ({ id, type }));
+  assert.deepEqual([1, 2, 3, 5, 6, 9].map(n => townOf(hand(n, 0, 0)).money), [0, 0, 1, 1, 2, 2]);
+  assert.deepEqual([0, 1, 3, 4, 7].map(n => townOf(hand(1, n, 0)).defense), [0, 1, 1, 2, 2]);
+  assert.deepEqual([0, 1, 5].map(n => townOf(hand(1, 0, n)).soldiers), [0, 1, 5]);
 });
 
 test('同じ種からは同じ対局になる', async () => {
