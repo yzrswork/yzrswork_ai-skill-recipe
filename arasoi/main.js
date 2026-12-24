@@ -1,6 +1,7 @@
-import { CARDS, SPECIALS, isKind, powerOf, worthOf, formatMoney, makeRng, playGame } from './engine.js';
+import { CARDS, SPECIALS, isKind, powerOf, worthOf, formatMoney, makeRng, playGame, townOf } from './engine.js';
 import { makeCpu } from './cpu.js';
 import { face, back } from './art.js';
+import { SKY, townSvg, townText } from './town.js';
 
 const $ = id => document.getElementById(id);
 const REDUCED = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -16,6 +17,16 @@ const KEY = 'arasoi-settings';
 const opt = { total: 3, humans: 1, janken: false, appeal: true, sound: true, fast: false };
 try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY))); } catch { /* 保存できない環境では毎回初期値 */ }
 const saveOpt = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)); } catch { /* 同上 */ } };
+
+/* ---------- 連勝（人間1人のときだけ。人数で難しさが違うので、人数ごとに数える） ---------- */
+const STREAK_KEY = 'arasoi-streak';
+let streaks = {};
+try { streaks = JSON.parse(localStorage.getItem(STREAK_KEY)) || {}; } catch { /* 保存できない環境では、開いている間だけ数える */ }
+const streakOf = total => streaks[total] || { now: 0, best: 0 };
+function setStreak(total, now) {
+  streaks[total] = { now, best: Math.max(now, streakOf(total).best) };
+  try { localStorage.setItem(STREAK_KEY, JSON.stringify(streaks)); } catch { /* 同上 */ }
+}
 
 /* ---------- 音 ---------- */
 let audio;
@@ -42,7 +53,7 @@ const SFX = {
 /* ---------- 部品 ---------- */
 const cardHtml = type => `<div class="card ${CARDS[type].kind}">${face(type)}</div>`;
 const backHtml = kind => `<div class="card back ${kind}">${back(kind)}</div>`;
-const row = html => `<div class="row${html.length > 4 ? ' many' : ''}">${html.join('')}</div>`;
+const row = html => `<div class="row${html.length > 3 ? ' many' : ''}">${html.join('')}</div>`;
 const sortHand = cards => [...cards].sort((a, b) => {
   const [x, y] = [CARDS[a.type], CARDS[b.type]];
   return KINDS.indexOf(x.kind) - KINDS.indexOf(y.kind) || (y.power ?? y.value) - (x.power ?? x.value) || a.id - b.id;
@@ -74,8 +85,8 @@ function render() {
   $('round').textContent = `${S.turn}手目`;
   $('rivals').innerHTML = S.players.filter(p => p !== me).map(p => {
     const on = ui.targets && p.alive;
-    return `<button class="rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}${on ? ' target' : ''}" data-seat="${p.seat}" ${on ? '' : 'disabled'}>
-      <span class="nm">${p.name}</span>${p.alive ? `<span class="total">手札 <b>${p.hand.length}</b>枚</span>` : '<span>脱落</span>'}</button>`;
+    return `<button class="rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}${on ? ' target' : ''}" data-seat="${p.seat}" ${on ? '' : 'disabled'} style="background:${p.alive ? SKY[townOf(p.hand).money] : '#cfd3c8'}">
+      <span class="tag"><span class="nm">${p.name}</span><span class="total">${p.alive ? `<b>${p.hand.length}</b>枚` : '脱落'}</span></span>${p.alive ? townSvg(townOf(p.hand)) : ''}</button>`;
   }).join('');
   $('decks').innerHTML = KINDS.map(k => {
     const n = S.decks[k].length, on = ui.can?.[k];
@@ -83,7 +94,8 @@ function render() {
       ${backHtml(k)}<span class="n">${KIND_NAME[k]} ${n}</span></button>`;
   }).join('');
   $('mineHead').className = live(me) ? 'now' : '';
-  $('mineHead').innerHTML = `<span>${me.name}${me.alive ? '' : '（脱落）'}</span><span>所持金 ${formatMoney(worthOf(me.hand))}</span>`;
+  $('mineHead').style.background = me.alive ? SKY[townOf(me.hand).money] : '#cfd3c8';
+  $('mineHead').innerHTML = `<span>${me.name}${me.alive ? '' : '（脱落）'}</span>${me.alive ? townSvg(townOf(me.hand)) : ''}<span>${formatMoney(worthOf(me.hand))}</span>`;
   const hand = sortHand(me.hand), scroll = $('hand').scrollLeft;
   $('hand').innerHTML = hand.map(c => {
     const able = ui.pickable?.includes(c.id), sel = ui.selected?.includes(c.id);
@@ -334,15 +346,27 @@ async function start() {
       return keep(onEvent(e, S));
     },
   });
-  if (id === gameId) showResult(result);
+  if (id !== gameId) return;
+  let streak = '';
+  if (humans === 1) {
+    const { now, best } = streakOf(total), won = result.winners.includes(0);
+    // 同点は途切れさせず、増やしもしない
+    if (won && result.winners.length === 1) {
+      setStreak(total, now + 1);
+      streak = `${total}人戦 ${now + 1}連勝中！${now + 1 > best && best ? ' 新記録！' : ''}`;
+    } else if (won) streak = `${total}人戦 ${now}連勝のまま`;
+    else { setStreak(total, 0); streak = now ? `${total}人戦の連勝は${now}でストップ` : ''; }
+    if (streak) streak += `<small>最高 ${streakOf(total).best}連勝</small>`;
+  }
+  showResult(result, streak);
 }
 
-function showResult({ winners, reason, table }) {
+function showResult({ winners, reason, table }, streak) {
   const names = winners.map(nm);
   if (winners.length) SFX.win();
   const head = !names.length ? '全員脱落。勝者なし' : names.length > 1 ? `${names.join('と')}が同点で勝ち` : `${names[0]}の勝ち！`;
   const order = [...table].sort((a, b) => b.alive - a.alive || b.worth - a.worth);
-  cover(`<h2>${head}</h2><p>${reason === 'empty' ? 'お金の山札がなくなって終了' : '最後まで残って終了'}</p>
+  cover(`<h2>${head}</h2>${streak ? `<p class="streak">${streak}</p>` : ''}<p>${reason === 'empty' ? 'お金の山札がなくなって終了' : '最後まで残って終了'}</p>
     <ol class="rank">${order.map(p => `<li class="${winners.includes(p.seat) ? 'win' : ''}"><div class="top"><span>${p.name}</span><span>${p.alive ? formatMoney(p.worth) : '脱落'}</span></div>
       ${p.gold.length ? `<div class="row">${sortHand(p.gold).map(c => cardHtml(c.type)).join('')}</div>` : ''}</li>`).join('')}</ol>
     <button class="btn main" data-v="again">もう一度</button><button class="btn" data-v="title">タイトルへ</button>`);
@@ -362,6 +386,9 @@ function drawSetup() {
   };
   seg('optHuman', [1, 2, 3, 4], opt.humans, () => true, n => { opt.humans = n; opt.total = Math.min(4, Math.max(2, n + cpus)); });
   seg('optCpu', [0, 1, 2, 3], cpus, n => n + opt.humans >= 2 && n + opt.humans <= 4, n => { opt.total = opt.humans + n; });
+  const { now, best } = streakOf(opt.total);
+  $('streak').hidden = opt.humans > 1;
+  $('streak').textContent = `${opt.total}人戦 ${now}連勝中（最高 ${best}）`;
   $('optFirst').innerHTML = [[false, 'ランダム'], [true, 'じゃんけん']].map(([v, t]) => `<button type="button" data-j="${v}" aria-pressed="${opt.janken === v}">${t}</button>`).join('');
   $('optFirst').onclick = ev => { const b = ev.target.closest('[data-j]'); if (b) { opt.janken = b.dataset.j === 'true'; saveOpt(); drawSetup(); } };
   $('go').textContent = `はじめる（人間${opt.humans}人${cpus ? ` と CPU${cpus}人` : ''}）`;
@@ -379,7 +406,12 @@ document.querySelector('.rulesBody').innerHTML = `
   <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
   <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
-  <h3>相手の手札</h3><ul><li>見えるのは合計の枚数だけ。種類も中身も分からない</li></ul>
+  <h3>相手の手札</h3><ul><li>分かるのは、合計の枚数と町の様子だけ</li><li>守備が1枚だけのときは、町に何も出ない</li></ul>
+  <div class="towns">${[
+    [{ money: 0, defense: 0, soldiers: 0 }, 'お金 1〜2枚'], [{ money: 1, defense: 0, soldiers: 0 }, 'お金 3〜5枚'], [{ money: 2, defense: 0, soldiers: 0 }, 'お金 6枚以上'],
+    [{ money: 1, defense: 1, soldiers: 0 }, '守備 2〜3枚'], [{ money: 1, defense: 2, soldiers: 0 }, '守備 4枚以上'], [{ money: 1, defense: 0, soldiers: 3 }, '攻撃 1枚ごとに兵隊1人'],
+  ].map(([t, label]) => `<div><span style="background:${SKY[t.money]}">${townSvg(t)}</span><b>${label}</b>${townText(t)}</div>`).join('')}</div>
+  <h3>連勝</h3><ul><li>人間1人のとき、CPUに続けて勝った数を人数ごとに数える</li><li>負けるか、途中でやめると0に戻る。同点は数が変わらない</li></ul>
   <h3>攻撃と守備</h3><ul><li>守備カードは何枚でも使える</li><li>攻撃が上回った数だけ、守った人がお金カードを渡す</li><li>守備が上回った数だけ、攻撃した人がお金カードを渡す</li>
   <li>どのお金カードが渡るかは、どちらの場合もランダム</li><li>使ったカードは破棄。山札には戻らない</li></ul>
   <h3>募集（案その1）</h3><ul><li>自分の番が来る前に2回以上攻撃されたら、2回目から募集できる</li><li>攻撃した人以外の全員から、カードを1枚ずつもらう。どれを渡すかは渡す人が選ぶ</li><li>最後のお金1枚は渡さなくてよい</li></ul>
@@ -393,9 +425,11 @@ $('setup').onsubmit = ev => { ev.preventDefault(); start(); };
 $('sound').onclick = () => { opt.sound = !opt.sound; saveOpt(); drawChips(); };
 $('speed').onclick = () => { opt.fast = !opt.fast; saveOpt(); drawChips(); };
 let quitArmed = 0;
+const atStake = () => opt.humans === 1 && streakOf(opt.total).now > 0;
 $('quit').onclick = () => {
-  if (Date.now() - quitArmed < 3000) { quitArmed = 0; $('quit').textContent = 'やめる'; return toTitle(); }
+  if (Date.now() - quitArmed < 3000) { quitArmed = 0; $('quit').textContent = 'やめる'; if (atStake()) setStreak(opt.total, 0); return toTitle(); }
   quitArmed = Date.now(); $('quit').textContent = '本当に？';
+  if (atStake()) say(`やめると${streakOf(opt.total).now}連勝が途切れる`);
   setTimeout(() => { $('quit').textContent = 'やめる'; }, 3000);
 };
 addEventListener('resize', () => { if (game?.S && !$('table').hidden) render(); });
