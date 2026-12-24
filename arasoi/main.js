@@ -1,4 +1,4 @@
-import { CARDS, SPECIALS, isKind, powerOf, worthOf, formatMoney, makeRng, playGame, townOf } from './engine.js';
+import { CARDS, SPECIALS, isKind, powerOf, worthOf, formatMoney, makeRng, playGame } from './engine.js';
 import { makeCpu } from './cpu.js';
 import { face, back } from './art.js';
 import { SKY, townSvg, townText } from './town.js';
@@ -56,7 +56,7 @@ const backHtml = kind => `<div class="card back ${kind}">${back(kind)}</div>`;
 const row = html => `<div class="row${html.length > 3 ? ' many' : ''}">${html.join('')}</div>`;
 const sortHand = cards => [...cards].sort((a, b) => {
   const [x, y] = [CARDS[a.type], CARDS[b.type]];
-  return KINDS.indexOf(x.kind) - KINDS.indexOf(y.kind) || (y.power ?? y.value) - (x.power ?? x.value) || a.id - b.id;
+  return KINDS.indexOf(x.kind) - KINDS.indexOf(y.kind) || (y.power ?? y.value) - (x.power ?? x.value) || (a.id ?? 0) - (b.id ?? 0);
 });
 
 /* ---------- 1局の状態。やめたら id が進み、古い対局は止まる ---------- */
@@ -85,18 +85,18 @@ function render() {
   $('round').textContent = `${S.turn}手目`;
   $('rivals').innerHTML = S.players.filter(p => p !== me).map(p => {
     const on = ui.targets && p.alive;
-    return `<button class="rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}${on ? ' target' : ''}" data-seat="${p.seat}" ${on ? '' : 'disabled'} style="background:${p.alive ? SKY[townOf(p.hand).money] : '#cfd3c8'}">
-      <span class="tag"><span class="nm">${p.name}</span><span class="total">${p.alive ? `<b>${p.hand.length}</b>枚` : '脱落'}</span></span>${p.alive ? townSvg(townOf(p.hand)) : ''}</button>`;
+    return `<button class="rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}${on ? ' target' : ''}" data-seat="${p.seat}" ${on ? '' : 'disabled'} style="background:${p.alive ? SKY[p.town.money] : '#cfd3c8'}">
+      <span class="tag"><span class="nm">${p.name}</span><span class="total">${p.alive ? `<b>${p.cards}</b>枚` : '脱落'}</span></span>${p.alive ? townSvg(p.town) : ''}</button>`;
   }).join('');
   $('decks').innerHTML = KINDS.map(k => {
-    const n = S.decks[k].length, on = ui.can?.[k];
+    const n = S.decks[k], on = ui.can?.[k];
     return `<button class="deck${on ? ' on' : ''}${n ? '' : ' empty'}" data-deck="${k}" ${on ? '' : 'disabled'} aria-label="${KIND_NAME[k]}の山札 残り${n}枚">
       ${backHtml(k)}<span class="n">${KIND_NAME[k]} ${n}</span></button>`;
   }).join('');
   $('mineHead').className = live(me) ? 'now' : '';
-  $('mineHead').style.background = me.alive ? SKY[townOf(me.hand).money] : '#cfd3c8';
-  $('mineHead').innerHTML = `<span>${me.name}${me.alive ? '' : '（脱落）'}</span>${me.alive ? townSvg(townOf(me.hand)) : ''}<span>${formatMoney(worthOf(me.hand))}</span>`;
-  const hand = sortHand(me.hand), scroll = $('hand').scrollLeft;
+  $('mineHead').style.background = me.alive ? SKY[me.town.money] : '#cfd3c8';
+  $('mineHead').innerHTML = `<span>${me.name}${me.alive ? '' : '（脱落）'}</span>${me.alive ? townSvg(me.town) : ''}<span>${formatMoney(worthOf(S.hand))}</span>`;
+  const hand = sortHand(S.hand), scroll = $('hand').scrollLeft;
   $('hand').innerHTML = hand.map(c => {
     const able = ui.pickable?.includes(c.id), sel = ui.selected?.includes(c.id);
     return `<button class="card ${CARDS[c.type].kind}${able ? ' can' : ui.pickable?.length ? ' dim' : ''}${sel ? ' sel' : ''}" data-card="${c.id}"
@@ -140,9 +140,9 @@ async function onEvent(e, S) {
   ui = {};
   switch (e.type) {
     case 'start':
-      render(); say(`${S.removed.length ? `お金カード${S.removed.length}枚を抜いた。` : ''}${nm(e.first)}からスタート`);
-      stage(`<h2>${nm(e.first)}からスタート</h2>${S.removed.length ? `<p>お金カードを${S.removed.length}枚抜いた</p>` : ''}`);
-      return wait(S.removed.length ? 1300 : 900);
+      render(); say(`${e.removed ? `お金カード${e.removed}枚を抜いた。` : ''}${nm(e.first)}からスタート`);
+      stage(`<h2>${nm(e.first)}からスタート</h2>${e.removed ? `<p>お金カードを${e.removed}枚抜いた</p>` : ''}`);
+      return wait(e.removed ? 1300 : 900);
     case 'turn':
       unstage(); render(); $('prompt').textContent = `${nm(e.seat)}の番`;
       return wait(mine(e.seat) ? 0 : 450);
@@ -150,15 +150,18 @@ async function onEvent(e, S) {
       SFX.coin(); say(`${nm(e.seat)}がお金を1枚払った`);
       await fly(backHtml('gold'), seatEl(e.seat), deckEl('gold')); return render();
     case 'draw':
-      SFX.draw(); say(`${nm(e.seat)}が${KIND_NAME[e.deck]}カードを引いた`);
+      SFX.draw();
+      if (!mine(e.seat)) {
+        say(`${nm(e.seat)}がカードを1枚引いた`); render(); return wait(350);
+      }
+      say(`${nm(e.seat)}が${KIND_NAME[e.deck]}カードを引いた`);
       await fly(backHtml(e.deck), deckEl(e.deck), seatEl(e.seat)); render();
-      if (!mine(e.seat)) return wait(350);
       stage(`${cardHtml(e.card.type)}<p>${CARDS[e.card.type].text || `${CARDS[e.card.type].name}を引いた`}</p>`);
       if (game.humans > 1) return confirm('次の人へ');
       return wait(CARDS[e.card.type].special ? 2200 : 900);
     case 'event': {
       SFX.event(); render();
-      const hit = e.lost.filter(l => l.cards.length).map(l => `${nm(l.seat)} -${l.cards.length}枚`);
+      const hit = e.lost.filter(l => l.count).map(l => `${nm(l.seat)} -${l.count}枚`);
       const safe = e.shielded.map(s => `${nm(s)}は非加盟国なので無効`);
       say(`${nm(e.seat)}が「${CARDS[e.card.type].name}」を引いた`);
       stage(`${cardHtml(e.card.type)}<h2>${CARDS[e.card.type].text}</h2><p>${[...hit, ...safe].join(' / ') || '影響なし'}</p>`, true);
@@ -178,20 +181,19 @@ async function onEvent(e, S) {
       render(); return wait(500);
     case 'defend': {
       render();
-      const used = powerOf(e.cards), giver = e.net > 0 ? e.to : e.from;
-      const paid = Math.min(Math.abs(e.net), S.players[giver].hand.filter(c => isKind(c, 'gold')).length);
+      const used = powerOf(e.cards), paid = e.paid;
       const text = e.net > 0 ? `${nm(e.to)}はお金を${paid}枚わたす` : e.net < 0 ? `返り討ち！ ${nm(e.from)}がお金を${paid}枚わたす` : 'ぴったり防いだ';
       if (e.net <= 0) SFX.block();
       stage(`<h2>攻撃 ${e.power} 対 守備 ${used}</h2>${row([cardHtml(game.strike), '<span class="vs">対</span>', ...(e.cards.length ? e.cards.map(c => cardHtml(c.type)) : ['<span class="vs">守備なし</span>'])])}<p>${text}</p>`, true);
       say(text); return wait(1700);
     }
     case 'transfer': {
-      if (!e.cards.length) return;
+      if (!e.count) return;
       SFX.coin(); render();
       const open = mine(e.from) || mine(e.to);
-      const text = `${nm(e.from)} → ${nm(e.to)} お金${e.cards.length}枚`;
+      const text = `${nm(e.from)} → ${nm(e.to)} お金${e.count}枚`;
       say(text);
-      stage(`<h2>${text}</h2>${row(e.cards.map(c => open ? cardHtml(c.type) : backHtml('gold')))}`);
+      stage(`<h2>${text}</h2>${row(open ? e.cards.map(c => cardHtml(c.type)) : Array(e.count).fill(backHtml('gold')))}`);
       return wait(open ? 1600 : 1000);
     }
     case 'out':
@@ -261,17 +263,19 @@ function chooseMove(view, can) {
   });
 }
 
-async function handOverPhone(seat) {
+async function handOverPhone(view) {
+  const { seat } = view;
   if (game.humans < 2 || game.holder === seat) return;
   cover(`<p>スマホを渡してね</p><h2>${nm(seat)}さん</h2><p>ほかの人は見ないでね</p><button class="btn main" data-v="ok">手札を見る</button>`);
   await tap($('cover'), '[data-v]');
   game.holder = game.view = seat;
+  game.S = view;
   render(); uncover();
 }
 
 const human = {
   async decide(view, req) {
-    await handOverPhone(view.seat);
+    await handOverPhone(view);
     const gold = view.hand.filter(c => isKind(c, 'gold'));
     if (req.type === 'turn') {
       for (;;) {
@@ -327,7 +331,8 @@ async function janken(names, humans, rng, keep) {
 async function start() {
   const id = ++gameId, keep = guard(id);
   const total = opt.total, humans = Math.min(opt.humans, total);
-  const rng = makeRng(seed ?? crypto.getRandomValues(new Uint32Array(1))[0]);
+  const gameSeed = seed ?? crypto.getRandomValues(new Uint32Array(1))[0];
+  const rng = makeRng(gameSeed ^ 0x9e3779b9);
   const names = Array.from({ length: total }, (_, i) => i < humans ? (humans > 1 ? `プレイヤー${i + 1}` : 'あなた') : CPU_NAMES[i - humans]);
   const first = opt.janken ? await janken(names, humans, rng, keep) : Math.floor(rng() * total);
   uncover(); unstage();
@@ -339,10 +344,10 @@ async function start() {
   const cpu = makeCpu(rng);
   const agents = names.map((_, i) => ({ decide: (view, req) => keep((i < humans ? human : cpu).decide(view, req)) }));
   const result = await playGame({
-    names, first, agents, rng, appeal: opt.appeal,
+    names, first, agents, seed: gameSeed, appeal: opt.appeal, getSeat: () => game.view,
     onEvent: async (e, S) => {
       if (id !== gameId) return NEVER;
-      if (e.type === 'start') { game.S = S; await keep(handOverPhone(opener)); }
+      if (e.type === 'start') { game.S = S; await keep(handOverPhone(S)); }
       return keep(onEvent(e, S));
     },
   });

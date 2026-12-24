@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CARDS, SPECIALS, buildDecks, formatMoney, isKind, makeRng, playGame, townOf } from '../arasoi/engine.js';
+import { CARDS, SPECIALS, buildDecks, createGame, eventFor, formatMoney, isKind, makeRng, playGame, stepGame, townOf, viewFor } from '../arasoi/engine.js';
 import { makeCpu } from '../arasoi/cpu.js';
 
-const run = async (n, seed, { appeal = true, onEvent } = {}) => {
-  const rng = makeRng(seed);
-  return playGame({ names: ['A', 'B', 'C', 'D'].slice(0, n), agents: Array.from({ length: n }, () => makeCpu(rng)), rng, appeal, first: seed % n, onEvent });
+const run = async (n, seed, { appeal = true, onTrace } = {}) => {
+  const rng = makeRng(seed ^ 0x9e3779b9);
+  return playGame({ names: ['A', 'B', 'C', 'D'].slice(0, n), agents: Array.from({ length: n }, () => makeCpu(rng)), seed, appeal, first: seed % n, onTrace });
 };
 
 test('山札は50枚。攻撃15、守備15、金20（特殊は3種のうち1枚）', () => {
@@ -22,7 +22,7 @@ test('山札は50枚。攻撃15、守備15、金20（特殊は3種のうち1枚�
 
 test('はじめの手札は守備1が1枚と金2枚', async () => {
   let checked = false;
-  await run(4, 1, { onEvent: (e, S) => {
+  await run(4, 1, { onTrace: (e, S) => {
     if (e.type !== 'start') return;
     checked = true;
     for (const p of S.players) {
@@ -37,9 +37,10 @@ test('はじめの手札は守備1が1枚と金2枚', async () => {
 test('1500局: 必ず終わり、カードは常に50枚で、ルールどおりに動く', async () => {
   for (const n of [2, 3, 4]) for (let s = 0; s < 500; s++) {
     let pending = null;
-    const r = await run(n, s, { appeal: s % 2 === 0, onEvent: (e, S) => {
+    const r = await run(n, s, { appeal: s % 2 === 0, onTrace: (e, S) => {
       const all = [...S.players.flatMap(p => p.hand), ...S.discard, ...S.removed, ...S.decks.attack, ...S.decks.defense, ...S.decks.gold];
-      if (e.type !== 'pay') assert.equal(new Set(all.map(c => c.id)).size, 50, `${e.type} seed ${s}`);
+      assert.equal(all.length, 50);
+      assert.equal(new Set(all.map(c => c.id)).size, 50, `${e.type} seed ${s}`);
       if (e.type === 'turn') {
         assert.ok(S.turn < 200);
         assert.ok(S.players[e.seat].alive);
@@ -66,10 +67,10 @@ test('渡るお金カードはランダム。攻撃でも返り討ちでも、�
     let ratio = 0, n = 0;
     for (let s = 0; s < 3000; s++) {
       let before = null;
-      const rng = makeRng(s), cpu = makeCpu(rng);
+      const cpu = makeCpu(makeRng(s ^ 0x9e3779b9));
       // 守備を全部出させて、返り討ちを起きやすくする
       const allIn = { decide: (view, req) => req.type === 'defend' ? view.hand.filter(c => isKind(c, 'defense')).map(c => c.id) : cpu.decide(view, req) };
-      await playGame({ names: ['A', 'B', 'C'], agents: [allIn, allIn, allIn], rng, onEvent: (e, S) => {
+      await playGame({ names: ['A', 'B', 'C'], agents: [allIn, allIn, allIn], seed: s, onTrace: (e, S) => {
         if (e.type === 'defend') before = S.players.map(p => p.hand.filter(c => isKind(c, 'gold')));
         if (e.type !== 'transfer' || e.reason !== reason) return;
         const own = before[e.from];
@@ -104,7 +105,7 @@ test('判断する側に渡る情報に、相手の手札の中身や、お金�
 test('2人戦だけ、お金カードをランダムで5枚抜く', async () => {
   const types = new Set();
   for (const n of [2, 3, 4]) for (let s = 0; s < 200; s++) {
-    await run(n, s, { onEvent: (e, S) => {
+    await run(n, s, { onTrace: (e, S) => {
       if (e.type !== 'start') return;
       const out = n === 2 ? 5 : 0;
       assert.equal(S.removed.length, out);
@@ -124,7 +125,7 @@ test('町の様子の区切り', () => {
 });
 
 test('同じ種からは同じ対局になる', async () => {
-  const log = async () => { const out = []; await run(4, 77, { onEvent: e => { out.push(JSON.stringify(e)); } }); return out; };
+  const log = async () => { const out = []; await run(4, 77, { onTrace: e => { out.push(JSON.stringify(e)); } }); return out; };
   assert.deepEqual(await log(), await log());
 });
 
@@ -139,4 +140,203 @@ test('金額の表示', () => {
   assert.equal(formatMoney(-20), '-2億円');
   assert.equal(formatMoney(-100000), '-1兆円');
   assert.equal(formatMoney(0), '0円');
+});
+
+// この局では同じ座席が連続攻撃を受け、2人から募集した札で守備する。
+const config = { names: ['A', 'B', 'C', 'D'], seed: 9, first: 0, appeal: true };
+function recordGame() {
+  const cpu = makeCpu(makeRng(config.seed ^ 0x9e3779b9));
+  let step = stepGame(createGame(config));
+  const steps = [step], actions = [];
+  while (step.pending) {
+    assert.ok(actions.length < 200);
+    const { decisionId, seat, request } = step.pending;
+    const answer = cpu.decide(viewFor(step.state, seat), request);
+    const action = { decisionId, seat, answer };
+    actions.push(action);
+    step = stepGame(step.state, action);
+    assert.equal(step.error, undefined);
+    steps.push(step);
+  }
+  assert.ok(step.state.over);
+  return { actions, steps };
+}
+
+test('初回は開始と手番を通知し、以降は同じ種と操作列だけで全局を再現できる', () => {
+  const { actions, steps } = recordGame();
+  let step = stepGame(createGame(config));
+  assert.deepEqual(step.events, [{ type: 'start', first: 0, removed: 0 }, { type: 'turn', seat: 0 }]);
+  assert.deepEqual(step, steps[0]);
+  for (const [i, action] of actions.entries()) {
+    assert.equal(step.pending.decisionId, i + 1);
+    const previous = step.state;
+    const before = structuredClone(previous);
+    step = stepGame(previous, action);
+    assert.deepEqual(previous, before);
+    assert.deepEqual(step, steps[i + 1]);
+  }
+  assert.equal(step.pending, null);
+  assert.equal(step.events.at(-1).type, 'end');
+  assert.deepEqual(step.events.at(-1).result, step.state.result);
+});
+
+test('全判断待ちで JSON 復元しても募集の途中を含め、全イベント・次の判断・最終状態が一致する', () => {
+  const { actions, steps } = recordGame();
+  const requests = steps.slice(0, -1).map(s => s.pending.request.type);
+  assert.ok(requests.join(' ').includes('appeal donate donate defend'));
+  let state = createGame(config);
+  for (const [i, expected] of steps.entries()) {
+    const restored = JSON.parse(JSON.stringify(state));
+    assert.deepEqual(restored, state);
+    assert.equal(restored.rng >>> 0, restored.rng);
+    const step = stepGame(restored, actions[i - 1]);
+    assert.deepEqual(step, expected);
+    state = step.state;
+  }
+});
+
+test('不正な判断番号、座席、回答、二重送信、終局後の操作は状態も乱数も進めない', () => {
+  const { actions, steps } = recordGame();
+  const reject = (state, action) => {
+    const before = structuredClone(state);
+    const result = stepGame(state, action);
+    assert.ok(result.error);
+    assert.equal(result.state, state);
+    assert.deepEqual(state, before);
+    assert.deepEqual(result.events, []);
+    assert.deepEqual(result.pending, before.pending);
+  };
+  reject(createGame(config), actions[0]);
+  for (const [i, action] of actions.entries()) {
+    const { state, pending } = steps[i];
+    const { seat, answer } = action;
+    reject(state, undefined);
+    reject(state, { ...action, seat: (seat + 1) % 4 });
+    reject(state, { ...action, decisionId: 0 });
+    reject(steps[i + 1].state, action);
+    const bad = [null, {}, 'yes', 1, [999]];
+    if (pending.request.type === 'turn') {
+      const other = state.players.find(p => p.seat !== seat && p.alive);
+      bad.push({ action: 'constructor' }, { action: ['gold'] },
+        { action: 'defense', pay: other.hand[0].id }, { action: 'strike', card: 999, target: other.seat });
+      if (answer.action === 'strike') {
+        for (const target of [seat, 4, String(answer.target), ...state.players.filter(p => !p.alive).map(p => p.seat)]) {
+          bad.push({ ...answer, target });
+        }
+      }
+    }
+    if (pending.request.type === 'donate') bad.push([], [...answer, ...answer]);
+    if (pending.request.type === 'defend') {
+      const hand = state.players[seat].hand;
+      const shield = hand.find(c => isKind(c, 'defense')).id;
+      bad.push([shield, shield], [hand.find(c => isKind(c, 'gold')).id]);
+    }
+    for (const value of bad) reject(state, { ...action, answer: value });
+  }
+});
+
+test('view は本人の札と公開情報だけ。募集の候補、乱数、抜いた札、相手の札は渡さない', () => {
+  const { steps } = recordGame();
+  for (const { state } of steps) {
+    for (const p of state.players) {
+      const view = viewFor(state, p.seat);
+      assert.deepEqual(view, {
+        seat: p.seat, hand: p.hand, turn: state.turn, current: state.current, over: state.over,
+        decks: Object.fromEntries(Object.entries(state.decks).map(([k, cards]) => [k, cards.length])),
+        players: state.players.map(q => ({
+          seat: q.seat, name: q.name, alive: q.alive, cards: q.hand.length, town: townOf(q.hand),
+        })),
+      });
+      if (p.hand.length) assert.notEqual(view.hand[0], p.hand[0]);
+    }
+  }
+  const duel = createGame({ names: ['A', 'B'], seed: 8 });
+  assert.deepEqual(eventFor(stepGame(duel).events[0], 1), { type: 'start', first: 0, removed: 5 });
+  assert.deepEqual(viewFor(duel, 0).players[1].town, { money: 0, defense: 0, soldiers: 0 });
+  assert.deepEqual(viewFor(duel, null).hand, []);
+});
+
+const secret = { id: 42, type: 'gOil' };
+for (const type of ['draw', 'pay']) {
+  test(`${type} の種類は本人だけ、他の座席は枚数だけ`, () => {
+    const deck = type === 'draw' ? { deck: 'gold' } : {};
+    const event = { type, seat: 0, card: secret, ...deck };
+    const visible = { type, seat: 0, count: 1 };
+    assert.deepEqual(eventFor(event, 0), { ...visible, card: { type: secret.type }, ...deck });
+    assert.deepEqual(eventFor(event, 1), visible);
+  });
+}
+
+test('donate は当事者にだけ渡した札の種類を公開する', () => {
+  const event = { type: 'donate', from: 0, to: 1, card: secret };
+  const visible = { type: 'donate', from: 0, to: 1, count: 1 };
+  assert.deepEqual(eventFor(event, 2), visible);
+  for (const seat of [0, 1]) assert.deepEqual(eventFor(event, seat), { ...visible, card: { type: secret.type } });
+});
+
+test('transfer は当事者にだけ渡した全札の種類を公開する', () => {
+  const event = { type: 'transfer', from: 1, to: 0, reason: 'counter', cards: [secret, { id: 12, type: 'g50' }] };
+  const visible = { type: 'transfer', from: 1, to: 0, reason: 'counter', count: 2 };
+  assert.deepEqual(eventFor(event, 2), visible);
+  for (const seat of [0, 1]) assert.deepEqual(eventFor(event, seat), { ...visible, cards: [{ type: 'gOil' }, { type: 'g50' }] });
+});
+
+test('event はイベント札と無効の座席を公開し、lost は本人にも枚数だけ', () => {
+  const event = { type: 'event', seat: 0, card: { id: 8, type: 'evAlien' }, shielded: [1],
+    lost: [{ seat: 0, cards: [{ id: 10, type: 'def3' }] }, { seat: 2, cards: [] }] };
+  for (const seat of [0, 1, 2]) assert.deepEqual(eventFor(event, seat), {
+    type: 'event', seat: 0, card: { type: 'evAlien' }, shielded: [1],
+    lost: [{ seat: 0, count: 1 }, { seat: 2, count: 0 }],
+  });
+});
+
+test('攻撃札、守備札、結果表は全員公開。公開イベントにはカード ID を一切含めない', () => {
+  const { steps } = recordGame();
+  for (const event of steps.flatMap(step => step.events)) {
+    for (const seat of [0, 1, 2, 3]) {
+      const out = eventFor(event, seat);
+      assert.doesNotMatch(JSON.stringify(out), /"id":/);
+      if (event.type === 'attack') assert.deepEqual(out.card, { type: event.card.type });
+      if (event.type === 'defend') assert.deepEqual(out.cards, event.cards.map(({ type }) => ({ type })));
+      if (event.type === 'end') assert.deepEqual(out.result, {
+        ...event.result, table: event.result.table.map(p => ({ ...p, gold: p.gold.map(({ type }) => ({ type })) })),
+      });
+    }
+  }
+});
+
+test('札の ID と種類の対応は局の種によって変わる', () => {
+  const types = new Set();
+  for (let seed = 0; seed < 50; seed++) {
+    const decks = buildDecks(makeRng(seed));
+    types.add(Object.values(decks).flat().find(card => card.id === 0).type);
+  }
+  assert.ok(types.size > 3);
+});
+
+test('ローカルの onEvent も座席別。従来の rng を CPU が消費しても同じ操作なら解決は変わらない', async () => {
+  const { actions, steps } = recordGame();
+  const stream = makeRng(17);
+  let calls = 0;
+  const rng = () => calls++ === 0 ? config.seed / 4294967296 : stream();
+  let i = 0, viewer = 0;
+  const agent = { decide(view, request) {
+    for (let n = 0; n <= i; n++) rng();
+    assert.deepEqual(request, steps[i].pending.request);
+    assert.equal(view.seat, actions[i].seat);
+    viewer = view.seat;
+    return actions[i++].answer;
+  } };
+  const events = [];
+  const result = await playGame({ names: config.names, rng, agents: config.names.map(() => agent), getSeat: () => viewer,
+    onTrace(e, state) { events.push(e); assert.equal(state.players.length, 4); },
+    onEvent(e, view) {
+      assert.deepEqual(e, eventFor(events.at(-1), viewer));
+      assert.equal(view.seat, viewer);
+      assert.ok(view.players.every(p => !('hand' in p)));
+      assert.ok(!('rng' in view));
+    },
+  });
+  assert.deepEqual(events, steps.flatMap(s => s.events));
+  assert.deepEqual(result, eventFor(events.at(-1), 0).result);
 });

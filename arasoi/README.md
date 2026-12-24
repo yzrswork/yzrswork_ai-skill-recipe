@@ -14,6 +14,36 @@
 - テスト: `node --test tests/arasoi.test.mjs`
 - `?seed=5` を付けると同じ配札になる
 
+## 対局の保存と再開（Phase 1）
+
+エンジンの乱数状態は `state.rng`（uint32）に保存する。CPU と先手決めは別の乱数列を使い、カード ID も局ごとに混ぜる。**以前の版とは種の互換性がない**。同じルールバージョン・初期設定・種・操作列で同じ対局を再現できる。
+
+```js
+const initial = createGame({ names: ['A', 'B'], first: 0, appeal: true, seed: 5 });
+const start = stepGame(initial); // start, turn と最初の pending
+const saved = JSON.stringify(start.state);
+
+const state = JSON.parse(saved);
+const { seat, decisionId } = state.pending;
+const next = stepGame(state, { seat, decisionId, answer: { action: 'gold' } });
+```
+
+- 初回だけ操作を省略する。以降は `pending` の座席と判断番号に対する回答を1件渡す。判断不要の処理は次の判断待ちか終局まで進み、順に `events` に入る。終局時は `pending === null` で `state.result` に結果が残る。
+- 不正な操作やルールバージョンの不一致では `error` を返し、状態と判断待ちは変わらず、イベントは空になる。
+
+| `pending.request.type` | `answer` |
+|---|---|
+| `turn` | `{ action: 'gold' }`、`{ action: 'attack' }`、`{ action: 'defense', pay: 札ID }`、`{ action: 'strike', card: 札ID, target: 座席 }` |
+| `appeal` | 募集するかどうかの真偽値 |
+| `donate` | `request.allowed` から選んだ札 ID 1枚の配列 |
+| `defend` | 使う守備札 ID の配列（空でもよい） |
+
+### 座席への配信
+
+完全な状態と生のイベントは秘密情報を含む。各座席には `viewFor(state, seat)` と各イベントの `eventFor(event, seat)` を渡す。`pending` は本人だけに渡す。特に `donate` の候補には本人の札 ID が入る。部屋サーバーでは接続に紐づく座席を使い、クライアントが申告した座席を信用しない。
+
+ローカル用の `playGame` は `getSeat()` で表示中の座席を取得し、`onEvent(event, view)` にその座席の情報を渡す。座席指定がない場合は公開情報だけを渡す。テスト用の `onTrace` は演出途中の全手札を含むので配信・永続化には使わない。ローカルのエージェントが不正な判断を返したときは従来どおり対局を中断する。
+
 ## 決まったルール（2026-12-23 Owner）
 
 - 特殊お金札は、3種（-1兆円、非加盟国、油田有）のうち1枚だけを入れる。合計50枚
