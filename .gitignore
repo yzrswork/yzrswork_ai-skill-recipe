@@ -136,3 +136,7 @@ dist
 # Vite logs files
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
+
+# Cloudflare Workers（ローカル状態と秘密値）
+.wrangler/
+.dev.vars
