@@ -1,5 +1,5 @@
 // 争いのない世界（仮） ルールエンジン。DOM に触らない。ブラウザと Node のテストで共通。
-// 判断は agents[seat].decide(view, request) に、演出は onEvent(event) に任せ、どちらも await する。
+// createGame / stepGame は同期処理。判断待ちはすべて state に保存する。
 
 // 金額の単位は 1000万円（1億 = 10、-1兆 = -100000）
 export const CARDS = {
@@ -47,14 +47,23 @@ export function formatMoney(units) {
   return sign + out + '円';
 }
 
+// Mulberry32。エンジンは局のコピーに、ローカルの CPU は専用の状態に書き戻す。
+function nextRandom(rng) {
+  const a = (rng + 0x6d2b79f5) >>> 0;
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return { rng: a, value: ((t ^ (t >>> 14)) >>> 0) / 4294967296 };
+}
+
+function random(state) {
+  const next = nextRandom(state.rng);
+  state.rng = next.rng;
+  return next.value;
+}
+
 export function makeRng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  const state = { rng: seed >>> 0 };
+  return () => random(state);
 }
 
 function shuffle(list, rng) {
@@ -66,11 +75,13 @@ function shuffle(list, rng) {
 }
 
 export function buildDecks(rng) {
-  let id = 0;
+  // 種類ごとの連番から札を特定できないよう、全種類を通して ID を混ぜる。
+  const total = 1 + Object.values(CARDS).reduce((sum, c) => sum + c.count, 0);
+  const ids = shuffle(Array.from({ length: total }, (_, i) => i), rng);
   const decks = { attack: [], defense: [], gold: [] };
   const add = (type, n) => {
     const kind = CARDS[type].kind;
-    for (let i = 0; i < n; i++) decks[kind === 'event' ? 'attack' : kind].push({ id: id++, type });
+    for (let i = 0; i < n; i++) decks[kind === 'event' ? 'attack' : kind].push({ id: ids.pop(), type });
   };
   for (const type in CARDS) add(type, CARDS[type].count);
   add(SPECIALS[Math.floor(rng() * SPECIALS.length)], 1);
@@ -78,169 +89,321 @@ export function buildDecks(rng) {
   return decks;
 }
 
-/**
- * @param names  座席の名前（2〜4）
- * @param first  じゃんけんに勝った座席
- * @param appeal 案1（連続で攻撃されたときの募集）を使うか
- */
-export async function playGame({ names, first = 0, agents, rng, appeal = true, onEvent = () => {} }) {
-  const decks = buildDecks(rng);
-  // 山札は混ぜてあるので、上から抜けばランダムになる。特殊お金札が抜けることもある
-  const removed = names.length === 2 ? decks.gold.splice(0, DUEL_REMOVED_GOLD) : [];
-  const discard = [];
-  const players = names.map((name, seat) => ({ seat, name, hand: [], alive: true, hits: 0 }));
-  const S = { players, decks, discard, removed, turn: 0, current: first, over: false };
+const RULES_VERSION = 1;
+const gold = p => p.hand.filter(c => isKind(c, 'gold'));
+const living = state => state.players.filter(p => p.alive);
+const remove = (p, cards) => { p.hand = p.hand.filter(c => !cards.includes(c)); };
 
-  const gold = p => p.hand.filter(c => isKind(c, 'gold'));
-  const living = () => players.filter(p => p.alive);
-  const immune = p => p.hand.some(c => CARDS[c.type].shield);
-  const emit = (type, data = {}) => onEvent({ type, ...data }, S);
-  const remove = (p, cards) => { p.hand = p.hand.filter(c => !cards.includes(c)); };
-
-  const viewFor = seat => ({
-    seat,
-    hand: [...players[seat].hand],
-    players: players.map(p => ({
-      // 相手について分かるのは、手札の合計枚数と町の様子だけ（CPU も人と同じ条件）
-      seat: p.seat, name: p.name, alive: p.alive, cards: p.hand.length, town: townOf(p.hand),
-    })),
-    decks: { attack: decks.attack.length, defense: decks.defense.length, gold: decks.gold.length },
-  });
-  const ask = (p, request) => agents[p.seat].decide(viewFor(p.seat), request);
-
-  // 判断の側（画面、AI）が返したカードを、そのまま信用しない
-  const pick = (from, ids, { min = 0, max = from.length } = {}) => {
-    const cards = [...new Set(ids)].map(id => from.find(c => c.id === id));
-    if (cards.includes(undefined) || cards.length < min || cards.length > max) throw new Error('選べないカードが選ばれた');
-    return cards;
+export function createGame({ names, first = 0, appeal = true, seed }) {
+  if (names.length < 2 || names.length > 4 || !Number.isInteger(first) || first < 0 || first >= names.length) {
+    throw new RangeError('人数または開始座席が不正です');
+  }
+  const state = {
+    rulesVersion: RULES_VERSION, rng: seed >>> 0, appeal,
+    players: names.map((name, seat) => ({ seat, name, hand: [], alive: true, hits: 0 })),
+    decks: null, discard: [], removed: [], turn: 0, current: first, over: false,
+    decisionId: 0, pending: null, attack: null, result: null,
   };
-
-  async function checkOut() {
-    for (const p of living()) {
-      if (gold(p).length) continue;
-      p.alive = false;
-      discard.push(...p.hand);
-      p.hand = [];
-      await emit('out', { seat: p.seat });
-    }
-    if (living().length <= 1) S.over = true;
-  }
-
-  // 金カードを n 枚渡す。どれが渡るかはランダム。足りなければ全部
-  async function handOver(from, to, n, reason) {
-    const cards = shuffle(gold(from), rng).slice(0, n);
-    remove(from, cards);
-    to.hand.push(...cards);
-    await emit('transfer', { from: from.seat, to: to.seat, cards, reason });
-  }
-
-  const EVENTS = {
-    evNoWeapon: c => isKind(c, 'attack'),
-    evAlien: c => isKind(c, 'defense'),
-    evDisaster: c => c.type === 'g100',
-    evNoHunger: c => c.type === 'g50',
-  };
-  async function runEvent(p, card) {
-    const lost = [], shielded = [];
-    for (const q of living()) {
-      if (immune(q)) { shielded.push(q.seat); continue; }
-      const cards = q.hand.filter(EVENTS[card.type]);
-      remove(q, cards);
-      lost.push({ seat: q.seat, cards });
-      const back = cards.filter(c => isKind(c, 'gold'));
-      decks.gold.push(...back);
-      discard.push(...cards.filter(c => !back.includes(c)));
-    }
-    shuffle(decks.gold, rng);
-    discard.push(card);
-    await emit('event', { seat: p.seat, card, lost, shielded });
-    await checkOut();
-  }
-
-  async function runAttack(p, card, target) {
-    remove(p, [card]);
-    discard.push(card);
-    target.hits++;
-    const power = CARDS[card.type].power;
-    await emit('attack', { from: p.seat, to: target.seat, card });
-
-    const helpers = living().filter(q => q !== p && q !== target && (gold(q).length > 1 || q.hand.length > 1));
-    if (appeal && target.hits >= 2 && helpers.length && await ask(target, { type: 'appeal', from: p.seat, power })) {
-      await emit('appeal', { seat: target.seat });
-      for (const q of helpers) {
-        // 最後のお金は出させない（募集で脱落させない）
-        const allowed = q.hand.filter(c => !isKind(c, 'gold') || gold(q).length > 1);
-        const [gift] = pick(allowed, await ask(q, { type: 'donate', to: target.seat, allowed: allowed.map(c => c.id) }), { min: 1, max: 1 });
-        remove(q, [gift]);
-        target.hand.push(gift);
-        await emit('donate', { from: q.seat, to: target.seat, card: gift });
-      }
-    }
-
-    const shields = target.hand.filter(c => isKind(c, 'defense'));
-    const used = shields.length ? pick(shields, await ask(target, { type: 'defend', from: p.seat, power })) : [];
-    remove(target, used);
-    discard.push(...used);
-    const net = power - powerOf(used);
-    await emit('defend', { from: p.seat, to: target.seat, cards: used, power, net });
-    if (net > 0) await handOver(target, p, net, 'attack');
-    if (net < 0) await handOver(p, target, -net, 'counter');
-    await checkOut();
-  }
-
-  for (const p of players) {
+  state.decks = buildDecks(() => random(state));
+  const { decks } = state;
+  if (names.length === 2) state.removed = decks.gold.splice(0, DUEL_REMOVED_GOLD);
+  for (const p of state.players) {
     p.hand.push(decks.defense.splice(decks.defense.findIndex(c => c.type === 'def1'), 1)[0]);
     for (let i = 0; i < START_GOLD; i++) p.hand.push(decks.gold.pop());
   }
-  await emit('start', { first });
+  return state;
+}
 
-  while (!S.over) {
-    const p = players[S.current];
-    S.turn++;
-    await emit('turn', { seat: p.seat });
-    const can = {
-      attack: decks.attack.length > 0,
-      gold: true,
-      // 最後の1枚を払うと0円で脱落なので、2枚以上あるときだけ引ける
-      defense: decks.defense.length > 0 && gold(p).length >= 2,
-      strike: p.hand.some(c => isKind(c, 'attack')),
-    };
-    const move = await ask(p, { type: 'turn', can });
-    p.hits = 0;
-    if (move.action === 'strike') {
-      const [card] = pick(p.hand.filter(c => isKind(c, 'attack')), [move.card], { min: 1 });
-      const target = players[move.target];
-      if (!target?.alive || target === p) throw new Error('攻撃できない相手が選ばれた');
-      await runAttack(p, card, target);
-    } else {
-      if (!can[move.action]) throw new Error('できない行動が選ばれた');
-      if (move.action === 'defense') {
-        const [fee] = pick(gold(p), [move.pay], { min: 1 });
-        remove(p, [fee]);
-        decks.gold.push(fee);
-        shuffle(decks.gold, rng);
-        await emit('pay', { seat: p.seat, card: fee });
+// 配信用の情報は明示的に組み立てる。判断待ち（特に donate.allowed）は本人にだけ別送する。
+export function viewFor({ players, decks, turn, current, over }, seat) {
+  return {
+    seat, turn, current, over,
+    hand: players.find(p => p.seat === seat)?.hand.map(({ id, type }) => ({ id, type })) ?? [],
+    players: players.map(p => ({
+      seat: p.seat, name: p.name, alive: p.alive, cards: p.hand.length, town: townOf(p.hand),
+    })),
+    decks: { attack: decks.attack.length, defense: decks.defense.length, gold: decks.gold.length },
+  };
+}
+
+const face = ({ type }) => ({ type });
+export function eventFor(event, seat) {
+  const { type, from, to, card, cards } = event;
+  switch (type) {
+    case 'start': return { type, first: event.first, removed: event.removed };
+    case 'turn': case 'appeal': case 'out': return { type, seat: event.seat };
+    case 'draw': case 'pay': {
+      const out = { type, seat: event.seat, count: 1 };
+      if (seat === event.seat) {
+        out.card = face(card);
+        if (type === 'draw') out.deck = event.deck;
       }
-      const card = decks[move.action].pop();
-      if (isKind(card, 'event')) {
-        await runEvent(p, card);
-      } else {
-        p.hand.push(card);
-        await emit('draw', { seat: p.seat, deck: move.action, card });
-        if (!decks.gold.length) S.over = true;
+      return out;
+    }
+    case 'donate': {
+      const out = { type, from, to, count: 1 };
+      if (seat === from || seat === to) out.card = face(card);
+      return out;
+    }
+    case 'transfer': {
+      const out = { type, from, to, count: cards.length, reason: event.reason };
+      if (seat === from || seat === to) out.cards = cards.map(face);
+      return out;
+    }
+    case 'event': return {
+      type, seat: event.seat, card: face(card), shielded: [...event.shielded],
+      lost: event.lost.map(l => ({ seat: l.seat, count: l.cards.length })),
+    };
+    case 'attack': return { type, from, to, card: face(card) };
+    case 'defend': return { type, from, to, cards: cards.map(face), power: event.power, net: event.net, paid: event.paid };
+    case 'end': {
+      const { reason, turns, winners, table } = event.result;
+      return { type, result: {
+        reason, turns, winners: [...winners],
+        table: table.map(p => ({ seat: p.seat, name: p.name, alive: p.alive, gold: p.gold.map(face), worth: p.worth })),
+      } };
+    }
+    default: throw new Error('未定義のイベント');
+  }
+}
+
+function validAnswer(state, answer) {
+  const { seat, request } = state.pending;
+  const p = state.players[seat];
+  const owns = (id, kind) => p.hand.some(c => c.id === id && isKind(c, kind));
+  switch (request.type) {
+    case 'turn': {
+      if (typeof answer?.action !== 'string' || request.can[answer.action] !== true) return false;
+      switch (answer.action) {
+        case 'gold': case 'attack': return true;
+        case 'defense': return owns(answer.pay, 'gold');
+        case 'strike': return owns(answer.card, 'attack') && Number.isInteger(answer.target)
+          && answer.target !== seat && state.players[answer.target]?.alive === true;
+        default: return false;
       }
     }
-    if (!S.over) do { S.current = (S.current + 1) % players.length; } while (!players[S.current].alive);
+    case 'appeal': return typeof answer === 'boolean';
+    case 'donate': return Array.isArray(answer) && answer.length === 1 && request.allowed.includes(answer[0]);
+    case 'defend': return Array.isArray(answer) && answer.length <= p.hand.length
+      && new Set(answer).size === answer.length && [...answer].every(id => owns(id, 'defense'));
+    default: return false;
+  }
+}
+
+const EVENTS = {
+  evNoWeapon: c => isKind(c, 'attack'),
+  evAlien: c => isKind(c, 'defense'),
+  evDisaster: c => c.type === 'g100',
+  evNoHunger: c => c.type === 'g50',
+};
+
+function runEvent(state, card, emit) {
+  const lost = [], shielded = [];
+  for (const p of living(state)) {
+    if (p.hand.some(c => CARDS[c.type].shield)) { shielded.push(p.seat); continue; }
+    const cards = p.hand.filter(EVENTS[card.type]);
+    remove(p, cards);
+    lost.push({ seat: p.seat, cards });
+    for (const c of cards) (isKind(c, 'gold') ? state.decks.gold : state.discard).push(c);
+  }
+  shuffle(state.decks.gold, () => random(state));
+  state.discard.push(card);
+  emit('event', { seat: state.current, card, lost, shielded });
+}
+
+function ask(state, seat, request) {
+  state.pending = { decisionId: ++state.decisionId, seat, request };
+}
+
+function beginTurn(state, emit) {
+  const { current, players, decks } = state;
+  const p = players[current];
+  state.turn++;
+  emit('turn', { seat: current });
+  ask(state, current, { type: 'turn', can: {
+    attack: decks.attack.length > 0,
+    gold: true,
+    defense: decks.defense.length > 0 && gold(p).length >= 2,
+    strike: p.hand.some(c => isKind(c, 'attack')),
+  } });
+}
+
+function finishTurn(state, emit) {
+  for (const p of living(state)) {
+    if (gold(p).length) continue;
+    p.alive = false;
+    state.discard.push(...p.hand);
+    p.hand = [];
+    emit('out', { seat: p.seat });
+  }
+  const alive = living(state);
+  if (alive.length > 1 && state.decks.gold.length) {
+    do { state.current = (state.current + 1) % state.players.length; } while (!state.players[state.current].alive);
+    return beginTurn(state, emit);
+  }
+  state.over = true;
+  const best = Math.max(...alive.map(p => worthOf(p.hand)));
+  state.result = {
+    reason: state.decks.gold.length ? 'survivor' : 'empty',
+    turns: state.turn,
+    winners: alive.filter(p => worthOf(p.hand) === best).map(p => p.seat),
+    table: state.players.map(p => ({ seat: p.seat, name: p.name, alive: p.alive, gold: gold(p), worth: worthOf(p.hand) })),
+  };
+  emit('end', { result: state.result });
+}
+
+function defend(state, ids, emit) {
+  const { from, to, power } = state.attack;
+  const target = state.players[to];
+  const cards = ids.map(id => target.hand.find(c => c.id === id));
+  remove(target, cards);
+  state.discard.push(...cards);
+  const net = power - powerOf(cards);
+  const giver = net > 0 ? target : state.players[from];
+  const receiver = net > 0 ? state.players[from] : target;
+  const money = gold(giver);
+  const paid = Math.min(money.length, Math.abs(net));
+  emit('defend', { from, to, cards, power, net, paid });
+  if (paid) {
+    const moved = shuffle(money, () => random(state)).slice(0, paid);
+    remove(giver, moved);
+    receiver.hand.push(...moved);
+    emit('transfer', { from: giver.seat, to: receiver.seat, cards: moved, reason: net > 0 ? 'attack' : 'counter' });
+  }
+  state.attack = null;
+  finishTurn(state, emit);
+}
+
+// 募集の残りを座席順に処理し、全員が渡し終えた時点の手札で守備を判断する。
+function continueAttack(state, emit) {
+  const { from, to, power, helpers } = state.attack;
+  if (helpers.length) {
+    const p = state.players[helpers.shift()];
+    const canPay = gold(p).length > 1;
+    const allowed = p.hand.filter(c => canPay || !isKind(c, 'gold')).map(c => c.id);
+    return ask(state, p.seat, { type: 'donate', to, allowed });
+  }
+  if (state.players[to].hand.some(c => isKind(c, 'defense'))) {
+    return ask(state, to, { type: 'defend', from, power });
+  }
+  defend(state, [], emit);
+}
+
+function takeTurn(state, move, emit) {
+  const { current: seat, players, decks } = state;
+  const p = players[seat];
+  p.hits = 0;
+  if (move.action === 'strike') {
+    const card = p.hand.find(c => c.id === move.card);
+    remove(p, [card]);
+    state.discard.push(card);
+    const target = players[move.target];
+    target.hits++;
+    const power = CARDS[card.type].power;
+    emit('attack', { from: seat, to: target.seat, card });
+    const helpers = state.appeal && target.hits >= 2
+      ? living(state).filter(q => q !== p && q !== target && q.hand.length > 1).map(q => q.seat) : [];
+    state.attack = { from: seat, to: target.seat, power, helpers };
+    if (helpers.length) return ask(state, target.seat, { type: 'appeal', from: seat, power });
+    return continueAttack(state, emit);
+  }
+  if (move.action === 'defense') {
+    const fee = p.hand.find(c => c.id === move.pay);
+    remove(p, [fee]);
+    decks.gold.push(fee);
+    shuffle(decks.gold, () => random(state));
+    emit('pay', { seat, card: fee });
+  }
+  const card = decks[move.action].pop();
+  if (isKind(card, 'event')) runEvent(state, card, emit);
+  else {
+    p.hand.push(card);
+    emit('draw', { seat, deck: move.action, card });
+  }
+  finishTurn(state, emit);
+}
+
+// 札自体は不変。手札・山札など、遷移中に書き換える入れ物だけを複製する。
+function copyState(state) {
+  const { decks, attack } = state;
+  return {
+    ...state, players: state.players.map(p => ({ ...p, hand: [...p.hand] })),
+    decks: { attack: [...decks.attack], defense: [...decks.defense], gold: [...decks.gold] },
+    discard: [...state.discard],
+    attack: attack && { ...attack, helpers: [...attack.helpers] },
+  };
+}
+
+// 初回だけ action なし。以降は { decisionId, seat, answer } を受け、次の判断か終局まで進む。
+// snapshots はローカル演出用。通常の step ではイベントごとの盤面を保存しない。
+export function stepGame(state, action, snapshots = null) {
+  const { pending } = state;
+  const reject = error => ({ state, events: [], pending, error });
+  if (state.rulesVersion !== RULES_VERSION) return reject('rules_version');
+  if (state.over) return reject('game_over');
+  if (!pending) {
+    if (action !== undefined) return reject('not_started');
+  } else {
+    if (action?.decisionId !== pending.decisionId || action.seat !== pending.seat) return reject('wrong_decision');
+    if (!validAnswer(state, action.answer)) return reject('invalid_answer');
   }
 
-  const alive = living();
-  const best = Math.max(...alive.map(p => worthOf(p.hand)));
-  const result = {
-    reason: decks.gold.length ? 'survivor' : 'empty',
-    turns: S.turn,
-    winners: alive.filter(p => worthOf(p.hand) === best).map(p => p.seat),
-    table: players.map(p => ({ seat: p.seat, name: p.name, alive: p.alive, gold: gold(p), worth: worthOf(p.hand) })),
+  const next = copyState(state);
+  next.pending = null;
+  const events = [];
+  const emit = (type, data) => {
+    events.push({ type, ...data });
+    snapshots?.push(copyState(next));
   };
-  await emit('end', { result });
-  return result;
+  if (!pending) {
+    emit('start', { first: next.current, removed: next.removed.length });
+    beginTurn(next, emit);
+  } else {
+    const { seat, request } = pending;
+    const { answer } = action;
+    switch (request.type) {
+      case 'turn': takeTurn(next, answer, emit); break;
+      case 'appeal':
+        if (answer) emit('appeal', { seat });
+        else next.attack.helpers = [];
+        continueAttack(next, emit);
+        break;
+      case 'donate': {
+        const p = next.players[seat];
+        const card = p.hand.find(c => c.id === answer[0]);
+        remove(p, [card]);
+        next.players[request.to].hand.push(card);
+        emit('donate', { from: seat, to: request.to, card });
+        continueAttack(next, emit);
+        break;
+      }
+      case 'defend': defend(next, answer, emit); break;
+    }
+  }
+  return { state: next, events, pending: next.pending };
+}
+
+// ローカル対戦用。onTrace はルール検査専用で、配信には使わない。
+// 従来の rng 引数は初期シードの取得にだけ使い、対局中の CPU の消費量に依存しない。
+export async function playGame({ names, first, appeal, seed, rng, agents, getSeat = () => null, onEvent, onTrace }) {
+  if (seed === undefined && rng) seed = Math.floor(rng() * 4294967296);
+  let state = createGame({ names, first, appeal, seed });
+  let action;
+  for (;;) {
+    const snapshots = onEvent || onTrace ? [] : undefined;
+    const step = stepGame(state, action, snapshots);
+    if (step.error) throw new Error(step.error);
+    state = step.state;
+    for (const [i, event] of step.events.entries()) {
+      if (onTrace) await onTrace(event, snapshots[i]);
+      if (onEvent) {
+        const seat = getSeat();
+        await onEvent(eventFor(event, seat), viewFor(snapshots[i], seat));
+      }
+    }
+    if (state.over) return eventFor(step.events.at(-1), null).result;
+    const { seat, decisionId, request } = step.pending;
+    const answer = await agents[seat].decide(viewFor(state, seat), structuredClone(request));
+    action = { decisionId, seat, answer };
+  }
 }
