@@ -10,9 +10,9 @@ export const CARDS = {
   evDisaster: { kind: 'event', name: '天変地異', count: 1, text: '全員の1億円をお金の山札に戻す' },
   evNoHunger: { kind: 'event', name: '飢餓の無い世界', count: 1, text: '全員の5千万円をお金の山札に戻す' },
   evAlien: { kind: 'event', name: 'エイリアン襲撃', count: 1, text: '全員の守備カードを破棄する' },
-  def3: { kind: 'defense', power: 3, name: '守備 3', count: 1 },
-  def2: { kind: 'defense', power: 2, name: '守備 2', count: 4 },
-  def1: { kind: 'defense', power: 1, name: '守備 1', count: 10 },
+  def3: { kind: 'defense', power: 3, name: '守備 3', count: 2 },
+  def2: { kind: 'defense', power: 2, name: '守備 2', count: 5 },
+  def1: { kind: 'defense', power: 1, name: '守備 1', count: 8 },
   g100: { kind: 'gold', value: 10, name: '1億円', count: 3 },
   g50: { kind: 'gold', value: 5, name: '5千万円', count: 6 },
   g10: { kind: 'gold', value: 1, name: '1千万円', count: 10 },
@@ -89,7 +89,7 @@ export function buildDecks(rng) {
   return decks;
 }
 
-const RULES_VERSION = 1;
+const RULES_VERSION = 2; // 1: 初版、2: 守備の内訳を変更
 const gold = p => p.hand.filter(c => isKind(c, 'gold'));
 const living = state => state.players.filter(p => p.alive);
 const remove = (p, cards) => { p.hand = p.hand.filter(c => !cards.includes(c)); };
