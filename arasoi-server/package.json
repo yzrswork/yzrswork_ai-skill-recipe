@@ -1,0 +1,15 @@
+{
+  "name": "arasoi-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "争いのない世界（仮）の部屋サーバー（Cloudflare Workers + Durable Objects）",
+  "scripts": {
+    "dev": "wrangler dev",
+    "check": "wrangler deploy --dry-run",
+    "test": "node --test ../tests/arasoi-server.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}
