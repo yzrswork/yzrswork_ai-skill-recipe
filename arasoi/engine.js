@@ -89,7 +89,7 @@ export function buildDecks(rng) {
   return decks;
 }
 
-const RULES_VERSION = 1;
+const RULES_VERSION = 2; // 1: 初版、2: 守備の内訳を変更
 const gold = p => p.hand.filter(c => isKind(c, 'gold'));
 const living = state => state.players.filter(p => p.alive);
 const remove = (p, cards) => { p.hand = p.hand.filter(c => !cards.includes(c)); };
