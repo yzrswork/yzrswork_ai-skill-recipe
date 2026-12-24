@@ -406,10 +406,10 @@ document.querySelector('.rulesBody').innerHTML = `
   <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
   <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
-  <h3>相手の手札</h3><ul><li>分かるのは、合計の枚数と町の様子だけ</li></ul>
+  <h3>相手の手札</h3><ul><li>分かるのは、合計の枚数と町の様子だけ</li><li>守備が1枚だけのときは、町に何も出ない</li></ul>
   <div class="towns">${[
     [{ money: 0, defense: 0, soldiers: 0 }, 'お金 1〜2枚'], [{ money: 1, defense: 0, soldiers: 0 }, 'お金 3〜5枚'], [{ money: 2, defense: 0, soldiers: 0 }, 'お金 6枚以上'],
-    [{ money: 1, defense: 1, soldiers: 0 }, '守備 1〜3枚'], [{ money: 1, defense: 2, soldiers: 0 }, '守備 4枚以上'], [{ money: 1, defense: 0, soldiers: 3 }, '攻撃 1枚ごとに兵隊1人'],
+    [{ money: 1, defense: 1, soldiers: 0 }, '守備 2〜3枚'], [{ money: 1, defense: 2, soldiers: 0 }, '守備 4枚以上'], [{ money: 1, defense: 0, soldiers: 3 }, '攻撃 1枚ごとに兵隊1人'],
   ].map(([t, label]) => `<div><span style="background:${SKY[t.money]}">${townSvg(t)}</span><b>${label}</b>${townText(t)}</div>`).join('')}</div>
   <h3>連勝</h3><ul><li>人間1人のとき、CPUに続けて勝った数を人数ごとに数える</li><li>負けるか、途中でやめると0に戻る。同点は数が変わらない</li></ul>
   <h3>攻撃と守備</h3><ul><li>守備カードは何枚でも使える</li><li>攻撃が上回った数だけ、守った人がお金カードを渡す</li><li>守備が上回った数だけ、攻撃した人がお金カードを渡す</li>

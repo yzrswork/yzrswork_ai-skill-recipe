@@ -33,7 +33,7 @@ export const worthOf = cards => cards.reduce((s, c) => s + (CARDS[c.type].value 
 export function townOf(hand) {
   const count = kind => hand.filter(c => isKind(c, kind)).length;
   const money = count('gold'), defense = count('defense');
-  return { money: money >= 6 ? 2 : money >= 3 ? 1 : 0, defense: defense >= 4 ? 2 : defense >= 1 ? 1 : 0, soldiers: count('attack') };
+  return { money: money >= 6 ? 2 : money >= 3 ? 1 : 0, defense: defense >= 4 ? 2 : defense >= 2 ? 1 : 0, soldiers: count('attack') };
 }
 
 export function formatMoney(units) {

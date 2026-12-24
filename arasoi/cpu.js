@@ -2,7 +2,7 @@
 import { CARDS, isKind, powerOf } from './engine.js';
 
 // 相手の内訳は町の様子から見積もる（3段階それぞれの、おおよその値）
-const GUESS_DEFENSE = [0, 2.1, 6.3]; // 守備力の合計
+const GUESS_DEFENSE = [0.8, 3.2, 6.3]; // 守備力の合計。何も見えなくても1枚は持っているかもしれない
 const GUESS_GOLD = [1.5, 4, 7]; // お金の枚数
 const value = c => CARDS[c.type].value;
 const cheapFirst = cards => [...cards].sort((a, b) => value(a) - value(b));

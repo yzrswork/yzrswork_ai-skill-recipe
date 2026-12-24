@@ -119,7 +119,7 @@ test('2人戦だけ、お金カードをランダムで5枚抜く', async () => 
 test('町の様子の区切り', () => {
   const hand = (gold, defense, attack) => [...Array(gold).fill('g10'), ...Array(defense).fill('def1'), ...Array(attack).fill('atk2')].map((type, id) => ({ id, type }));
   assert.deepEqual([1, 2, 3, 5, 6, 9].map(n => townOf(hand(n, 0, 0)).money), [0, 0, 1, 1, 2, 2]);
-  assert.deepEqual([0, 1, 3, 4, 7].map(n => townOf(hand(1, n, 0)).defense), [0, 1, 1, 2, 2]);
+  assert.deepEqual([0, 1, 2, 3, 4, 7].map(n => townOf(hand(1, n, 0)).defense), [0, 0, 1, 1, 2, 2]);
   assert.deepEqual([0, 1, 5].map(n => townOf(hand(1, 0, n)).soldiers), [0, 1, 5]);
 });
 
