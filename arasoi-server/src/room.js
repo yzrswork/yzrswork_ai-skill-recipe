@@ -186,7 +186,7 @@ export class Room extends DurableObject {
     room.phase = 'playing';
     room.expiresAt = now + this.limits.GAME_MS;
     room.game = createGame({
-      names: room.seats.map(s => s.name), first: randomUint32() % room.total, appeal: room.appeal, seed: randomUint32(),
+      names: room.seats.map(s => s.name), first: randomUint32() % room.total, appeal: room.appeal, seed: randomBytes(32).toString('hex'),
     });
     return this.#step(room, now);
   }

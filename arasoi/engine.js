@@ -47,22 +47,55 @@ export function formatMoney(units) {
   return sign + out + '円';
 }
 
-// Mulberry32。エンジンは局のコピーに、ローカルの CPU は専用の状態に書き戻す。
-function nextRandom(rng) {
+// 乱数は2種類。種の形で決まり、どちらも同じ種なら同じ列になる。
+// - 整数: Mulberry32（32ビット）。ローカル対戦、?seed=、テスト用。総当たりで種を当てられるので、他人との対局には使わない
+// - 16進64文字: ChaCha20（256ビットの鍵）。ネット対戦用。手札や結果をいくら見ても、種も他人の手札も逆算できない
+function mulberry(rng) {
   const a = (rng + 0x6d2b79f5) >>> 0;
   let t = Math.imul(a ^ (a >>> 15), 1 | a);
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return { rng: a, value: ((t ^ (t >>> 14)) >>> 0) / 4294967296 };
+  return { rng: a, word: (t ^ (t >>> 14)) >>> 0 };
 }
 
+// RFC 8439 の ChaCha20 ブロック（nonce は 0）の先頭1語。1回の乱数に1ブロックを使う
+function chachaWord(key, count) {
+  const first = 0x61707865;
+  const x = Uint32Array.of(first, 0x3320646e, 0x79622d32, 0x6b206574, ...key, count, 0, 0, 0);
+  const mix = (a, b, c, d) => {
+    for (const [r1, r2] of [[16, 12], [8, 7]]) {
+      x[a] += x[b]; x[d] ^= x[a]; x[d] = x[d] << r1 | x[d] >>> 32 - r1;
+      x[c] += x[d]; x[b] ^= x[c]; x[b] = x[b] << r2 | x[b] >>> 32 - r2;
+    }
+  };
+  for (let i = 0; i < 10; i++) {
+    mix(0, 4, 8, 12); mix(1, 5, 9, 13); mix(2, 6, 10, 14); mix(3, 7, 11, 15);
+    mix(0, 5, 10, 15); mix(1, 6, 11, 12); mix(2, 7, 8, 13); mix(3, 4, 9, 14);
+  }
+  return (x[0] + first) >>> 0;
+}
+
+function initialRng(seed) {
+  if (typeof seed !== 'string') return seed >>> 0;
+  if (!/^[0-9a-f]{64}$/.test(seed)) throw new RangeError('種は16進64文字で渡してください');
+  const bytes = Uint8Array.from(seed.match(/../g), hex => parseInt(hex, 16));
+  const words = new DataView(bytes.buffer);
+  return { key: Array.from({ length: 8 }, (_, i) => words.getUint32(i * 4, true)), count: 0 };
+}
+
+// rng は書き換えずに置き換える（copyState が浅く写した元の状態を変えないため）
 function random(state) {
-  const next = nextRandom(state.rng);
-  state.rng = next.rng;
-  return next.value;
+  const { rng } = state;
+  if (typeof rng === 'number') {
+    const next = mulberry(rng);
+    state.rng = next.rng;
+    return next.word / 4294967296;
+  }
+  state.rng = { key: rng.key, count: rng.count + 1 };
+  return chachaWord(rng.key, rng.count) / 4294967296;
 }
 
 export function makeRng(seed) {
-  const state = { rng: seed >>> 0 };
+  const state = { rng: initialRng(seed) };
   return () => random(state);
 }
 
@@ -99,7 +132,7 @@ export function createGame({ names, first = 0, appeal = true, seed }) {
     throw new RangeError('人数または開始座席が不正です');
   }
   const state = {
-    rulesVersion: RULES_VERSION, rng: seed >>> 0, appeal,
+    rulesVersion: RULES_VERSION, rng: initialRng(seed), appeal,
     players: names.map((name, seat) => ({ seat, name, hand: [], alive: true, hits: 0 })),
     decks: null, discard: [], removed: [], turn: 0, current: first, over: false,
     decisionId: 0, pending: null, attack: null, result: null,
