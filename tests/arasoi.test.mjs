@@ -13,6 +13,7 @@ test('山札は50枚。攻撃15、守備15、金20（特殊は3種のうち1枚�
   for (let s = 0; s < 60; s++) {
     const d = buildDecks(makeRng(s));
     assert.deepEqual([d.attack.length, d.defense.length, d.gold.length], [15, 15, 20]);
+    assert.deepEqual(['def3', 'def2', 'def1'].map(t => d.defense.filter(c => c.type === t).length), [2, 5, 8]);
     const special = d.gold.filter(c => CARDS[c.type].special);
     assert.equal(special.length, 1);
     seen.add(special[0].type);
