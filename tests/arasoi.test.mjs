@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createCipheriv, randomBytes } from 'node:crypto';
 import { CARDS, SPECIALS, buildDecks, createGame, eventFor, formatMoney, isKind, makeRng, playGame, stepGame, townOf, viewFor } from '../arasoi/engine.js';
 import { makeCpu } from '../arasoi/cpu.js';
 
@@ -141,6 +142,45 @@ test('金額の表示', () => {
   assert.equal(formatMoney(-20), '-2億円');
   assert.equal(formatMoney(-100000), '-1兆円');
   assert.equal(formatMoney(0), '0円');
+});
+
+test('整数の種の配札は、種を強くする前と変わらない', () => {
+  const rng = makeRng(5);
+  assert.deepEqual([rng(), rng(), rng()].map(v => v * 4294967296), [2962560684, 3318907087, 943874942]);
+});
+
+test('強い種の乱数は ChaCha20 の鍵ストリームと一致する', () => {
+  for (let i = 0; i < 20; i++) {
+    const key = randomBytes(32), rng = makeRng(key.toString('hex'));
+    const stream = createCipheriv('chacha20', key, Buffer.alloc(16)).update(Buffer.alloc(64 * 100));
+    for (let n = 0; n < 100; n++) assert.equal(rng(), stream.readUInt32LE(n * 64) / 4294967296);
+  }
+});
+
+test('強い種でも、JSON 復元をはさんで同じ対局を再現できる。種の全ビットが効き、形の違う種は断る', () => {
+  const play = (seed, restore) => {
+    const cpu = makeCpu(makeRng(1));
+    const events = [];
+    let step = stepGame(createGame({ ...config, seed }));
+    for (;;) {
+      events.push(...step.events);
+      if (!step.pending) return events;
+      const { decisionId, seat, request } = step.pending;
+      const before = structuredClone(step.state);
+      const state = restore ? JSON.parse(JSON.stringify(step.state)) : step.state;
+      const next = stepGame(state, { decisionId, seat, answer: cpu.decide(viewFor(state, seat), request) });
+      assert.equal(next.error, undefined);
+      assert.deepEqual(step.state, before, '元の状態の乱数を進めない');
+      step = next;
+    }
+  };
+  const seed = 'a7'.repeat(32);
+  const base = play(seed, false);
+  assert.equal(base.at(-1).type, 'end');
+  assert.deepEqual(play(seed, true), base);
+  const deal = s => JSON.stringify(createGame({ ...config, seed: s }).decks);
+  for (let i = 0; i < 64; i++) assert.notEqual(deal(`${seed.slice(0, i)}0${seed.slice(i + 1)}`), deal(seed));
+  for (const bad of ['', '5', 'a7'.repeat(16), 'A7'.repeat(32), `${seed}0`]) assert.throws(() => createGame({ ...config, seed: bad }), RangeError);
 });
 
 // この局では同じ座席が連続攻撃を受け、2人から募集した札で守備する。

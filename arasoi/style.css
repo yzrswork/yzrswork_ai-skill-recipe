@@ -33,6 +33,31 @@ legend{float:left;font-weight:700;line-height:1.3}
 .check{display:flex;gap:12px;align-items:center;font-weight:700;line-height:1.35;min-height:48px}
 .check input{width:26px;height:26px;accent-color:var(--ink);flex:none}
 
+
+/* ネット対戦の入口とロビー。下のボタンは、いつも見える範囲に置く */
+.pair{display:flex;gap:8px}.pair .btn{flex:1;min-width:0;padding:8px 4px;white-space:nowrap;font-size:min(16px,4.2vw)}
+input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:inherit;font-size:16px;color:inherit;background:#fff;border:2.5px solid var(--ink);border-radius:10px;-webkit-user-select:text;user-select:text}
+#net{align-items:center;overflow-y:auto}
+#netForm{width:100%;max-width:400px;margin:auto;display:grid;gap:12px}
+#net h2{font-size:22px;line-height:1.2;font-weight:900;text-align:center}
+.field{font-weight:700;line-height:1.35}.field small{display:inline;margin-left:8px}.field input{margin-top:4px}
+#netCode{text-transform:uppercase;letter-spacing:.12em}
+.noteLine{font-size:14px;font-weight:700;line-height:1.4;text-align:center}.noteLine:empty{display:none}
+#lobby{gap:10px;align-items:center}
+#lobbyMain{flex:0 1 auto;min-height:0;overflow-y:auto;width:100%;max-width:400px;margin:auto 0;display:grid;gap:10px}
+.codeLine{text-align:center;line-height:1.2}
+#lobbyCode{font-size:min(34px,9.5vw);font-weight:900;letter-spacing:.12em;-webkit-user-select:text;user-select:text}
+#lobbySeats{list-style:none;display:grid;gap:6px}
+#lobbySeats li{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:36px;padding:2px 12px;border:2px solid var(--ink);border-radius:10px;background:var(--paper)}
+#lobbySeats .nm{min-width:0;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#lobbySeats small{flex:none}
+#lobbySeats .vacant{border-style:dashed;background:none}#lobbySeats .vacant .nm{color:var(--muted)}
+#lobbyLeft{text-align:center}
+#lobby .foot{flex:none;width:100%;max-width:400px;display:grid;gap:6px}
+#lobby .foot .noteLine{padding:4px 8px;border-radius:9px;background:rgba(251,246,232,.92)}
+#lobbyLeave{flex:0 0 72px}
+#netBar{position:fixed;z-index:50;top:calc(var(--st) + 4px);left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;padding:6px 14px;border-radius:10px;background:var(--red);color:#fff;font-size:13px;font-weight:700;line-height:1.4;pointer-events:none}
+.copyArea{position:fixed;top:0;left:0;opacity:0}
+
 /* カード */
 .card{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;width:var(--cw);height:calc(var(--cw)*1.42);flex:none;
   background:var(--paper);border:2.5px solid var(--ink);border-radius:9px;color:var(--ink);overflow:hidden;padding:0 3px;transition:transform .15s,opacity .15s;container-type:inline-size}
@@ -61,6 +86,9 @@ legend{float:left;font-weight:700;line-height:1.3}
 .rival .tag{position:absolute;z-index:1;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:4px;height:23px;padding:0 6px;background:rgba(251,246,232,.93);line-height:1}
 .rival .nm{min-width:0;font-weight:900;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rival .total{flex:none;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}.rival .total b{font-size:16px}
+.rival .note{position:absolute;z-index:1;left:50%;bottom:3px;transform:translateX(-50%);max-width:96%;padding:1px 6px;border-radius:7px;background:rgba(34,48,47,.88);color:var(--paper);font-size:11px;font-weight:700;line-height:1.4;font-variant-numeric:tabular-nums}
+.note:empty{display:none}
+.rival .note.late,#mineHead .note.late{background:var(--red);color:#fff}
 .rival.now{box-shadow:0 0 0 3px var(--paper),0 0 0 6px var(--ink)}
 .rival.out{opacity:.65}
 .rival.target{animation:pulse 1s infinite alternate;border-color:var(--red)}
@@ -86,6 +114,7 @@ legend{float:left;font-weight:700;line-height:1.3}
 #mineHead{position:relative;display:flex;justify-content:space-between;align-items:center;height:62px;overflow:hidden;padding:0 8px;border:2.5px solid var(--ink);border-radius:12px;font-weight:900;font-size:14px;font-variant-numeric:tabular-nums}
 #mineHead .town{position:absolute;left:0;bottom:0;width:100%;height:100%}
 #mineHead span{position:relative;z-index:1;padding:1px 8px;border-radius:8px;background:rgba(251,246,232,.93)}
+#mineHead{gap:4px}#mineHead span{flex:none}#mineHead .nm{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #mineHead.now span{background:var(--ink);color:var(--paper)}
 #streak{font-weight:900;font-size:16px;padding:2px 14px;border-radius:10px;background:rgba(251,246,232,.92);font-variant-numeric:tabular-nums}
 .panel .streak{font-size:20px;font-weight:900;padding:8px;border:2.5px solid var(--ink);border-radius:12px;background:var(--paper2)}
@@ -124,12 +153,14 @@ legend{float:left;font-weight:700;line-height:1.3}
 .gallery div{display:flex;flex-direction:column;align-items:center;font-size:12px;line-height:1.4;text-align:center}
 /* 高さは、ブラウザのバーを除いた見える範囲（#app の高さ）で決める。
    iOS Safari の vh はバーの裏まで含むので使わない */
-@container app (max-height:720px){.screen{--cw:64px}#mid{min-height:124px}.fan{height:104px}#bar{min-height:90px}#setup{gap:8px;padding:12px}#hand{padding-top:14px}#stage{inset:-94px 0 -34px;--cw:72px}#stage .row.many{--cw:50px}.rival{height:88px}#mineHead{height:52px}}
+@container app (max-height:720px){#title{gap:4px}.logo{padding-top:0;line-height:1.3}.logo h1{font-size:38px;margin:0}.screen{--cw:64px}#mid{min-height:124px}.fan{height:104px}#bar{min-height:90px}#setup{gap:8px;padding:12px}#hand{padding-top:14px}#stage{inset:-94px 0 -34px;--cw:72px}#stage .row.many{--cw:50px}.rival{height:88px}#mineHead{height:52px}}
 @container app (max-height:600px){
   .screen{--cw:52px;padding-top:calc(var(--st) + 4px);padding-bottom:calc(var(--sb) + 6px)}
   .fan,.logo p:first-child{display:none}
   .logo{display:flex;align-items:baseline;justify-content:center}.logo h1{font-size:32px}.logo h1 br{display:none}
   #table{gap:5px}
+  #netForm{gap:7px;padding:10px 12px}#net h2{font-size:18px}#netForm .btn,#lobby .btn{min-height:44px;padding:5px 4px}input[type=text]{min-height:42px}
+  #lobby{gap:6px}#lobbyMain{gap:7px;padding:8px 12px}#lobbySeats{gap:4px}#lobbySeats li{min-height:30px}#lobbyCode{font-size:26px}
   .rival{height:72px}.rival .tag{height:20px}.rival .town{height:calc(100% - 21px)}
   #mid{min-height:92px;flex-basis:92px}#decks{--cw:48px;gap:30px}.deck{font-size:13px}.deck span.n{margin-top:7px}
   #stage{inset:-76px 0 -30px;--cw:56px;gap:4px;padding:4px 10px}#stage h2{font-size:15px}#stage p{font-size:13px}
@@ -137,6 +168,6 @@ legend{float:left;font-weight:700;line-height:1.3}
   #hand{padding-top:12px;min-height:88px}#mineHead{height:42px;font-size:13px}#streak{font-size:14px}
   #bar{min-height:78px;gap:4px}#prompt{font-size:13px;line-height:1.3;padding:2px 8px}#acts{min-height:47px}#acts .btn{min-height:44px;padding:4px 10px}
 }
-@container app (max-height:470px){#log{display:none}.rival{height:58px}#mineHead{height:34px}#stage{inset:-62px 0 0}}
+@container app (max-height:470px){#title{gap:2px}#setup{gap:6px;padding:6px 12px}#title .btn{min-height:42px;padding:4px}#title .seg button{min-height:40px}#title .check{min-height:42px}#log{display:none}.rival{height:58px}#mineHead{height:34px}#stage{inset:-62px 0 0}}
 @container app (min-width:500px) and (min-height:800px){.screen{--cw:88px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

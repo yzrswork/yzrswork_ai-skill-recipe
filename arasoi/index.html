@@ -29,8 +29,33 @@
       <fieldset><legend>はじめの人</legend><div class="seg" id="optFirst"></div></fieldset>
       <label class="check"><input type="checkbox" id="optAppeal"><span>連続で攻撃されたら募集できる<small>3人以上のとき（案その1）</small></span></label>
       <button class="btn main" type="submit" id="go"></button>
-      <button class="btn" type="button" data-rules>ルールとカード</button>
+      <div class="pair"><button class="btn" type="button" id="netOpen">ネット対戦</button><button class="btn" type="button" data-rules>ルールとカード</button></div>
     </form>
+  </section>
+
+  <section id="net" class="screen" hidden>
+    <form id="netForm" class="panel" autocomplete="off">
+      <h2>ネット対戦</h2>
+      <label class="field">名前<small>12文字まで。部屋の人に見える</small><input id="netName" type="text" maxlength="40" autocomplete="nickname" enterkeyhint="done"></label>
+      <button class="btn main" type="button" id="netCreate">部屋を作る</button>
+      <label class="field">部屋コード<small>もらった8文字</small><input id="netCode" type="text" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
+      <button class="btn main" type="submit" id="netJoin">コードで入る</button>
+      <p id="netNote" class="noteLine" role="status"></p>
+      <button class="btn" type="button" id="netResume" hidden></button>
+      <button class="btn" type="button" id="netBack">もどる</button>
+    </form>
+  </section>
+
+  <section id="lobby" class="screen" hidden>
+    <div class="panel" id="lobbyMain">
+      <p class="codeLine"><small>部屋コード</small><b id="lobbyCode"></b></p>
+      <div class="pair"><button class="btn" type="button" id="lobbyCopy">コードをコピー</button><button class="btn" type="button" id="lobbyInvite">招待リンク</button></div>
+      <ol id="lobbySeats" aria-label="参加者"></ol>
+      <fieldset><legend>総人数</legend><div class="seg" id="lobbyTotal"></div></fieldset>
+      <label class="check"><input type="checkbox" id="lobbyAppeal"><span>連続で攻撃されたら募集できる<small>3人以上のとき（案その1）</small></span></label>
+      <small id="lobbyLeft"></small>
+    </div>
+    <div class="foot"><p id="lobbyNote" class="noteLine" role="status"></p><div class="pair"><button class="btn" type="button" id="lobbyLeave">出る</button><button class="btn main" type="button" id="lobbyStart"></button></div></div>
   </section>
 
   <section id="table" class="screen" hidden>
@@ -43,6 +68,7 @@
   </section>
 </main>
 <div id="cover" class="overlay" hidden></div>
+<p id="netBar" role="status" hidden>通信が切れました。つなぎ直しています…</p>
 <dialog id="rules"><div class="rulesBody"></div><button class="btn main" id="rulesClose">とじる</button></dialog>
 <script type="module" src="main.js"></script>
 </body>

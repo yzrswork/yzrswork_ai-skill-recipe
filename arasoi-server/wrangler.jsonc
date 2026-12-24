@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "arasoi-server",
+  "name": "arasoi",
   "main": "src/index.js",
   "compatibility_date": "2026-12-17",
   // トークンの SHA-256 を同期処理（node:crypto）で計算し、認証の途中に別の処理を割り込ませない
