@@ -103,8 +103,6 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 .rival .note.late,#mineHead .note.late{background:var(--red);color:#fff}
 .rival.now{box-shadow:0 0 0 3px var(--paper),0 0 0 6px var(--ink)}
 .rival.out{opacity:.65}
-.rival.target{animation:pulse 1s infinite alternate;border-color:var(--red)}
-@keyframes pulse{to{box-shadow:0 0 0 5px rgba(208,67,43,.45)}}
 #mid{position:relative;flex:1 1 170px;min-height:140px;display:flex;align-items:center;justify-content:center}
 #decks{display:flex;gap:16px;--cw:clamp(66px,20vw,88px)}
 .deck{display:flex;flex-direction:column;align-items:center;font-weight:700;font-size:14px;line-height:1.3;border-radius:12px}
@@ -148,10 +146,25 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 #prompt{font-weight:700;font-size:14px;line-height:1.4;text-align:center;background:rgba(251,246,232,.92);border-radius:9px;padding:4px 8px}
 #prompt:empty{visibility:hidden}
 /* ヒントは、いつもの案内の代わりに出す。ボタンがないときは、その場所も使う */
-#tip{font-weight:700;font-size:14px;line-height:1.45;padding:7px 12px;border:2.5px solid var(--ink);border-radius:12px;background:#f7dd8f}
+#tip,#sheet .tip{font-weight:700;font-size:14px;line-height:1.45;padding:7px 12px;border:2.5px solid var(--ink);border-radius:12px;background:#f7dd8f}
 #tip:not([hidden])+#prompt,#tip:not([hidden])~#acts:empty{display:none}
 #acts{display:flex;gap:8px;min-height:51px}
 .fly{position:fixed;z-index:30;transition:transform .42s cubic-bezier(.3,.7,.3,1),opacity .42s;pointer-events:none}
+
+/* 下から出る板。暗くする幕は、横に広い画面の余白まで覆う */
+#shade{position:absolute;inset:0 -50vw;z-index:20;background:rgba(34,48,47,.5)}
+.deck.lit{position:relative;z-index:21}
+#sheet{position:absolute;z-index:22;inset:auto 0 0;max-height:100%;overflow-y:auto;display:grid;gap:9px;padding:10px 12px calc(var(--sb) + 12px);
+  background:var(--paper);border:2.5px solid var(--ink);border-bottom:0;border-radius:18px 18px 0 0;outline:0;animation:rise .16s ease-out;--cw:68px}
+@keyframes rise{from{transform:translateY(24px);opacity:0}}
+#sheet .head{display:flex;align-items:center;gap:10px;font-weight:900;line-height:1.35}
+#sheet .head p{flex:1;min-width:0}#sheet .head .card{--cw:44px}
+#sheet .head .note{flex:none;padding:1px 8px;border-radius:8px;background:var(--paper2);font-size:13px;font-variant-numeric:tabular-nums}
+#sheet .head .note:empty{display:none}#sheet .head .note.late{background:var(--red);color:#fff}
+#sheet .targets{display:flex;gap:8px}#sheet .rival{height:96px;border-color:var(--red)}
+#sheet .pays{display:flex;justify-content:center;gap:12px;padding:10px 0 4px}#sheet .pays div{position:relative}
+#sheet .pays .sel{transform:translateY(-4px);box-shadow:0 0 0 3px var(--paper),0 0 0 6px var(--ink)}
+#sheet .count{position:absolute;right:-8px;top:-9px;z-index:1;padding:0 7px;border-radius:9px;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.6;pointer-events:none}
 
 /* 全面 */
 .overlay{position:fixed;inset:0;z-index:40;overflow-y:auto;display:grid;place-items:center;padding:calc(var(--st) + 16px) 16px calc(var(--sb) + 16px);background:#83aa97}
