@@ -381,3 +381,11 @@ test('ローカルの onEvent も座席別。従来の rng を CPU が消費し�
   assert.deepEqual(events, steps.flatMap(s => s.events));
   assert.deepEqual(result, eventFor(events.at(-1), 0).result);
 });
+
+test('はじめのお金は2枚か3枚。指定しなければ2枚で、同じ種なら配札は前と同じ', () => {
+  const golds = config => createGame({ names: ['A', 'B', 'C'], seed: 8, ...config }).players.map(p => p.hand.filter(c => CARDS[c.type].kind === 'gold').length);
+  assert.deepEqual(golds({}), [2, 2, 2]);
+  assert.deepEqual(golds({ startGold: 3 }), [3, 3, 3]);
+  assert.deepEqual(createGame({ names: ['A', 'B'], seed: 8 }), createGame({ names: ['A', 'B'], seed: 8, startGold: 2 }));
+  for (const startGold of [0, 1, 4, '3', NaN]) assert.throws(() => createGame({ names: ['A', 'B'], seed: 8, startGold }), RangeError);
+});

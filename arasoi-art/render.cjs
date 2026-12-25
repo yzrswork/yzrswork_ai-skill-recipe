@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 const fs = require('fs'), http = require('http'), path = require('path');
 
 const ROOT = path.join(__dirname, '..'), IMG = path.join(ROOT, 'arasoi/img'), OUT = path.join(__dirname, 'out');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff', '.webp': 'image/webp' };
 const server = http.createServer((req, res) => {
   const file = path.join(ROOT, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)));
   fs.readFile(file.endsWith('/') ? `${file}index.html` : file, (error, data) => {
@@ -33,7 +33,7 @@ const server = http.createServer((req, res) => {
   });
   for (const el of await cards.$$('#x .card')) await el.screenshot({ path: `${OUT}/card-${await el.getAttribute('id')}.png` });
 
-  await Promise.all(['goal', 'turn', 'fight', 'town', 'ogp'].map(async name => {
+  if (process.argv[2] !== 'town') await Promise.all(['turn', 'fight', 'ogp'].map(async name => {
     const [width, height] = name === 'ogp' ? [1200, 630] : [1000, 560];
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
     await page.goto(`${base}/arasoi-art/scene.html?s=${name}&w=${width}&h=${height}`);
@@ -47,6 +47,42 @@ const server = http.createServer((req, res) => {
     }, [width, height]);
     fs.writeFileSync(`${IMG}/${name}.webp`, Buffer.from(data.split(',')[1], 'base64'));
   }));
+
+  // 対局中の町と、演出用の小さな絵
+  fs.mkdirSync(`${IMG}/town`, { recursive: true });
+  const TOWN = ['ruins', 'peace', 'city', 'gone', 'soldier', 'missile', 'jet', 'wall', 'stone', 'shell', 'rocket', 'cash', 'boom1', 'boom2', 'boom3', 'boom4'];
+  for (const name of TOWN) {
+    const page = await browser.newPage();
+    await page.goto(`${base}/arasoi-art/town.html?s=${name}`);
+    await page.waitForFunction(() => document.title === 'done', null, { timeout: 60_000 });
+    const { webp, size } = await page.evaluate(() => ({ webp: window.webp, size: window.size }));
+    const file = Buffer.from(webp.split(',')[1], 'base64');
+    fs.writeFileSync(`${IMG}/town/${name}.webp`, file);
+    console.log(name, size.join(' '), `${file.length}B`);
+    await page.close();
+  }
+  // あそびかたの「目的」と「町の見かた」は、対局中と同じ町の絵で組む。[絵, x, y, 倍率]
+  const GUIDE = {
+    goal: [['ruins', -40, 215, 1.2], ['peace', 655, 215, 1.2], ['city', 165, 40, 2.1], ['cash', 250, 70, 1.6], ['cash', 690, 60, 1.6], ['cash', 800, 160, 1.3]],
+    town: [['ruins', -35, 170, 1.25], ['peace', 300, 170, 1.25], ['city', 635, 170, 1.25], ['soldier', 332, 335, 1.15], ['soldier', 374, 353, 1.15], ['soldier', 416, 371, 1.15], ['missile', 545, 335, 1.5], ['jet', 610, 90, 1.3], ['jet', 850, 60, 1.3]],
+  };
+  for (const [name, layers] of Object.entries(GUIDE)) {
+    const page = await browser.newPage();
+    await page.goto(`${base}/arasoi-art/ogp.html`);
+    const data = await page.evaluate(async layers => {
+      const c = Object.assign(document.createElement('canvas'), { width: 1000, height: 560 }), g = c.getContext('2d');
+      g.fillStyle = '#bfe0e6'; g.fillRect(0, 0, 1000, 560);
+      g.imageSmoothingEnabled = false;
+      for (const [file, x, y, k] of layers) {
+        const i = new Image(); i.src = `/arasoi/img/town/${file}.webp`; await i.decode();
+        g.drawImage(i, x, y, i.width * k, i.height * k);
+      }
+      return c.toDataURL('image/webp', .86);
+    }, layers);
+    fs.writeFileSync(`${IMG}/${name}.webp`, Buffer.from(data.split(',')[1], 'base64'));
+    await page.close();
+  }
+  if (process.argv[2] === 'town') { await browser.close(); return server.close(); }
 
   const ogp = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   await ogp.goto(`${base}/arasoi-art/ogp.html`);

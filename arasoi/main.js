@@ -1,7 +1,8 @@
 import { CARDS, SPECIALS, isKind, powerOf, worthOf, formatMoney, makeRng, playGame } from './engine.js';
 import { makeCpu } from './cpu.js';
 import { face, back } from './art.js';
-import { SKY, townSvg, townText } from './town.js';
+import { SKY, SKY_GONE, makeTown, townText } from './town.js';
+import { makeFx } from './fx.js';
 import { setupOnline } from './online.js';
 
 const $ = id => document.getElementById(id);
@@ -15,9 +16,9 @@ const seed = params.has('seed') ? Number(params.get('seed')) : null;
 
 /* ---------- 設定 ---------- */
 const KEY = 'arasoi-settings';
-const opt = { total: 3, humans: 1, janken: false, appeal: true, sound: true, fast: false, guided: true, tips: null };
-// 初めての人にだけ、最初の「はじめる」であそびかたを見せ、対局中にヒントを出す。tips は、もう出したヒント（null なら出さない）
-try { if (!localStorage.getItem(KEY) && !localStorage.getItem('arasoi-streak')) Object.assign(opt, { guided: false, tips: {} }); } catch { /* 同下 */ }
+const opt = { total: 3, humans: 1, janken: false, appeal: true, sound: true, fast: false, gold: 2, tips: null };
+// 初めての人にだけ、対局中にヒントを出す。tips は、もう出したヒント（null なら出さない）
+try { if (!localStorage.getItem(KEY) && !localStorage.getItem('arasoi-streak')) opt.tips = {}; } catch { /* 同下 */ }
 try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY))); } catch { /* 保存できない環境では毎回初期値 */ }
 const saveOpt = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)); } catch { /* 同上 */ } };
 
@@ -46,8 +47,22 @@ function beep(notes, type = 'triangle') {
     });
   } catch { /* 音が出せなくても遊べる */ }
 }
+// 爆発の音。高いところを削った雑音
+function noise(length, cutoff, volume) {
+  if (!opt.sound || !audio) return;
+  try {
+    const buffer = audio.createBuffer(1, audio.sampleRate * length, audio.sampleRate), data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 2;
+    const source = audio.createBufferSource(), filter = audio.createBiquadFilter(), gain = audio.createGain();
+    source.buffer = buffer; filter.type = 'lowpass'; filter.frequency.value = cutoff; gain.gain.value = volume;
+    source.connect(filter).connect(gain).connect(audio.destination); source.start();
+  } catch { /* 同上 */ }
+}
 const SFX = {
-  draw: () => beep([[520, 0, .08]]), attack: () => beep([[150, 0, .22], [95, .07, .3]], 'sawtooth'),
+  shot: { 2: () => beep([[420, 0, .06], [620, .05, .08]]), 3: () => { beep([[120, 0, .18]], 'sawtooth'); noise(.16, 900, .25); }, 4: () => beep([[220, 0, .16], [330, .1, .16], [494, .2, .22]], 'sawtooth') },
+  boom: { 2: () => beep([[190, 0, .09], [120, .05, .12]], 'square'), 3: () => { noise(.35, 700, .5); beep([[80, 0, .25]], 'sawtooth'); }, 4: () => { noise(.6, 480, .8); beep([[60, 0, .45], [45, .1, .4]], 'sawtooth'); } },
+  cash: n => beep(Array.from({ length: Math.min(n, 6) }, (_, i) => [880 * 1.12 ** i, i * .07, .09])),
+  draw: () => beep([[520, 0, .08]]),
   block: () => beep([[700, 0, .09], [940, .07, .14]]), event: () => beep([[330, 0, .2], [440, .13, .2], [587, .26, .4]]),
   coin: () => beep([[880, 0, .07], [1175, .07, .2]]), out: () => beep([[300, 0, .2], [220, .18, .4]]),
   turn: () => beep([[659, 0, .1], [784, .1, .1], [1047, .2, .3]]),
@@ -78,9 +93,14 @@ const wait = ms => {
   return new Promise(r => {
     const done = () => { if (id === gameId) r(); };
     if (game) game.wake = done; // 早送りを押したら、待っている演出もすぐ終える
-    setTimeout(done, ms * (opt.fast ? .4 : 1) * (game?.hurry?.() ?? 1));
+    setTimeout(done, ms * pace());
   });
 };
+
+const pace = () => (opt.fast ? .4 : 1) * (game?.hurry?.() ?? 1);
+const fx = makeFx({ pace, still: REDUCED });
+// 演出の途中で画面に触れたら、次へ進む
+const skipStep = () => { fx.clear(); game?.wake?.(); };
 
 function showScreen(name) {
   for (const id of ['title', 'net', 'lobby', 'table']) $(id).hidden = id !== name;
@@ -94,23 +114,39 @@ const tap = (root, selector) => new Promise(resolve => {
 
 /* ---------- 描画 ---------- */
 let ui = {};
+let towns = [];
+const townFor = seat => towns[seat] ??= makeTown(REDUCED);
+function resetBoard() { towns = []; $('rivals').dataset.key = ''; fx.clear(); }
+// 枠は対局の初めに1回だけ作り、あとは中身だけを変える（作り直すと、町の動きが途切れる）
+function buildBoard(S, me) {
+  put($('rivals'), S.players.filter(p => p !== me).map(p => `<button class="rival" data-seat="${p.seat}">
+    <span class="tag"><span class="nm">${tag(p.seat)}</span><span class="total"></span></span><span class="note" data-note="${p.seat}"></span></button>`).join(''));
+  for (const el of $('rivals').children) el.append(townFor(el.dataset.seat).el);
+  put($('mineHead'), `<span class="nm">${tag(me.seat)}</span><span class="note" data-note="${me.seat}"></span><span class="worth"></span>`);
+  $('mineHead').prepend(townFor(me.seat).el);
+}
 function render() {
   const { S } = game, me = S.players[game.view];
   const live = p => S.current === p.seat && !S.over;
   $('round').textContent = `${S.turn}手目`;
-  put($('rivals'), S.players.filter(p => p !== me).map(p => {
-    const on = ui.targets && p.alive;
-    return `<button class="rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}${on ? ' target' : ''}" data-seat="${p.seat}" ${on ? '' : 'disabled'} style="background:${p.alive ? SKY[p.town.money] : '#cfd3c8'}">
-      <span class="tag"><span class="nm">${tag(p.seat)}</span><span class="total">${p.alive ? `<b>${p.cards}</b>枚` : '脱落'}</span></span>${p.alive ? townSvg(p.town) : ''}<span class="note" data-note="${p.seat}"></span></button>`;
-  }).join(''));
+  const key = `${game.view}/${S.players.length}`;
+  if ($('rivals').dataset.key !== key) { buildBoard(S, me); $('rivals').dataset.key = key; }
+  for (const p of S.players) townFor(p.seat).update(p.alive ? p.town : null);
+  for (const el of $('rivals').children) {
+    const p = S.players[el.dataset.seat], on = !!ui.targets && p.alive;
+    el.className = `rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}${on ? ' target' : ''}`;
+    el.disabled = !on;
+    el.style.background = p.alive ? SKY[p.town.money] : SKY_GONE;
+    el.querySelector('.total').innerHTML = p.alive ? `<b>${p.cards}</b>枚` : '脱落';
+  }
   $('decks').innerHTML = KINDS.map(k => {
     const n = S.decks[k], on = ui.can?.[k];
     return `<button class="deck${on ? ' on' : ''}${n ? '' : ' empty'}" data-deck="${k}" ${on ? '' : 'disabled'} aria-label="${KIND_NAME[k]}の山札 残り${n}枚">
       ${backHtml(k)}<span class="n">${KIND_NAME[k]} ${n}</span></button>`;
   }).join('');
   $('mineHead').className = live(me) ? 'now' : '';
-  $('mineHead').style.background = me.alive ? SKY[me.town.money] : '#cfd3c8';
-  put($('mineHead'), `<span class="nm">${tag(me.seat)}${me.alive ? '' : '（脱落）'}</span>${me.alive ? townSvg(me.town) : ''}<span class="note" data-note="${me.seat}"></span><span>${formatMoney(worthOf(S.hand))}</span>`);
+  $('mineHead').style.background = me.alive ? SKY[me.town.money] : SKY_GONE;
+  $('mineHead').querySelector('.worth').textContent = me.alive ? formatMoney(worthOf(S.hand)) : '脱落';
   const hand = sortHand(S.hand), scroll = $('hand').scrollLeft;
   $('hand').innerHTML = hand.map(c => {
     const able = ui.pickable?.includes(c.id), sel = ui.selected?.includes(c.id);
@@ -122,6 +158,7 @@ function render() {
   const gap = hand.length > 1 ? Math.min(6, Math.max(46 - cw, (room - cw * hand.length) / (hand.length - 1))) : 6;
   $('hand').style.setProperty('--gap', `${gap}px`);
   $('hand').scrollLeft = scroll;
+  if (!game.local && !me.alive && !S.over && !$('watch')) $('acts').innerHTML = '<p id="watch">観戦中。終わったら、同じメンバーでもう一回遊べる</p>';
   // 人間が全員脱落したら、残りは CPU どうし。結果まで飛ばせる
   if (game.local && !game.skip && !S.over && !$('skip') && S.players.slice(0, game.humans).every(p => !p.alive)) {
     $('acts').innerHTML = '<button class="btn main" id="skip">結果まで早送り</button>';
@@ -130,9 +167,10 @@ function render() {
   game.onRender?.();
 }
 const say = text => { $('log').textContent = text; };
-function stage(html, hot = false) {
+// battle は、町が隠れないよう、真ん中の山札の場所だけに出す
+function stage(html, className = '') {
   $('stage').hidden = false;
-  $('stage').className = hot ? 'hot' : '';
+  $('stage').className = className;
   put($('stage'), html);
 }
 const unstage = () => { $('stage').hidden = true; };
@@ -151,14 +189,32 @@ async function fly(html, from, to) {
   el.remove();
 }
 const seatEl = seat => seat === game.view ? $('mine') : document.querySelector(`.rival[data-seat="${seat}"]`);
+const townEl = seat => seat === game.view ? $('mineHead') : seatEl(seat);
 const deckEl = kind => document.querySelector(`.deck[data-deck="${kind}"] .card`);
 
 /* ---------- 演出 ---------- */
 const nm = seat => game.S.players[seat].name; // textContent に入れる文だけで使う。HTML には tag を使う
 const mine = seat => seat === game.view;
+// 結果画面に出す、一番の見せ場。1人で見ている画面では、自分の分を先に選ぶ
+function record(e) {
+  const add = (score, seat, text) => {
+    const point = score + (game.humans === 1 && mine(seat) ? 1000 : 0);
+    if (point > (game.best?.point ?? 0)) game.best = { point, seat, text };
+  };
+  if (e.type === 'defend') {
+    game.hit = e.net > 0 ? e : null;
+    if (e.net < 0) add(60 + powerOf(e.cards), e.to, `守備${powerOf(e.cards)}で、攻撃${e.power}を返り討ち！`);
+    else if (!e.net) add(20 + e.power, e.to, `攻撃${e.power}をぴったり防いだ`);
+    else if (e.paid) add(30 + 5 * e.paid, e.from, `攻撃${e.power}で、お金カードを${e.paid}枚うばった`);
+  } else if (e.type === 'out' && game.hit?.to === e.seat) add(80, game.hit.from, `攻撃${game.hit.power}で、とどめを刺した！`);
+  else if (e.type === 'event') for (const seat of e.shielded) add(25, seat, `非加盟国の力で「${CARDS[e.card.type].name}」を無効にした`);
+  else if (e.type === 'turn') game.hit = null;
+}
 async function onEvent(e, S) {
   game.S = S;
   ui = {};
+  record(e);
+  document.querySelector('.aimed')?.classList.remove('aimed');
   if (game.skip && e.type !== 'end') return;
   switch (e.type) {
     case 'start':
@@ -170,7 +226,7 @@ async function onEvent(e, S) {
       return wait(mine(e.seat) ? 0 : 450);
     case 'pay':
       SFX.coin(); say(`${nm(e.seat)}がお金を1枚払った`);
-      await fly(backHtml('gold'), seatEl(e.seat), deckEl('gold')); return render();
+      fx.cash(townEl(e.seat), deckEl('gold'), 1); render(); return wait(220);
     case 'draw':
       SFX.draw();
       if (!mine(e.seat)) {
@@ -178,7 +234,7 @@ async function onEvent(e, S) {
       }
       say(`${nm(e.seat)}が${KIND_NAME[e.deck]}カードを引いた`);
       await fly(backHtml(e.deck), deckEl(e.deck), seatEl(e.seat)); render();
-      stage(`${cardHtml(e.card.type)}<p>${CARDS[e.card.type].text || `${CARDS[e.card.type].name}を引いた`}</p>`);
+      stage(`<div class="flip">${cardHtml(e.card.type)}</div><p>${CARDS[e.card.type].text || `${CARDS[e.card.type].name}を引いた`}</p>`);
       if (game.humans > 1) return confirm('次の人へ');
       return wait(CARDS[e.card.type].special ? 2200 : 900);
     case 'event': {
@@ -186,43 +242,58 @@ async function onEvent(e, S) {
       const hit = e.lost.filter(l => l.count).map(l => `${tag(l.seat)} -${l.count}枚`);
       const safe = e.shielded.map(s => `${tag(s)}は非加盟国なので無効`);
       say(`${nm(e.seat)}が「${CARDS[e.card.type].name}」を引いた`);
-      stage(`${cardHtml(e.card.type)}<h2>${CARDS[e.card.type].text}</h2><p>${[...hit, ...safe].join(' / ') || '影響なし'}</p>`, true);
-      return game.humans > 1 && mine(e.seat) ? confirm('次へ') : wait(2600);
+      stage(`${cardHtml(e.card.type)}<h2>${CARDS[e.card.type].text}</h2><p>${[...hit, ...safe].join(' / ') || '影響なし'}</p>`, 'hot');
+      for (const l of e.lost) if (l.count) fx.boom(townEl(l.seat), 3);
+      return game.humans > 1 && mine(e.seat) ? confirm('次へ') : wait(2200);
     }
-    case 'attack':
-      SFX.attack(); render(); say(`${nm(e.from)}が${nm(e.to)}を攻撃`);
+    // 攻撃から決着までは、守備を選ぶ時間を除いて2.5秒に収める（550 + 400 + 650 + 800）
+    case 'attack': {
+      const { power } = CARDS[e.card.type];
+      SFX.shot[power](); render(); say(`${nm(e.from)}が${nm(e.to)}を攻撃`);
       game.strike = e.card.type;
-      stage(`<h2>${tag(e.from)} → ${tag(e.to)}</h2>${cardHtml(e.card.type)}`, true);
-      return wait(1100);
+      townEl(e.to)?.classList.add('aimed');
+      stage(`<h2>${tag(e.from)} → ${tag(e.to)}</h2>${row([cardHtml(e.card.type)])}<p>攻撃 ${power}</p>`, 'hot battle');
+      return wait(550);
+    }
     case 'appeal':
       say(`${nm(e.seat)}が募集をかけた`); return wait(700);
     case 'donate':
       say(`${nm(e.from)}が${nm(e.to)}に1枚渡した`);
       // 種類が分かるのは、渡した人ともらった人だけ
       if (mine(e.from) || mine(e.to)) await fly(backHtml(CARDS[e.card.type].kind), seatEl(e.from), seatEl(e.to));
-      render(); return wait(500);
+      render(); return wait(200);
     case 'defend': {
-      render();
-      const used = powerOf(e.cards), paid = e.paid;
+      const used = powerOf(e.cards), paid = e.paid, from = townEl(e.from), to = townEl(e.to);
       const text = name => e.net > 0 ? `${name(e.to)}はお金を${paid}枚わたす` : e.net < 0 ? `返り討ち！ ${name(e.from)}がお金を${paid}枚わたす` : 'ぴったり防いだ';
       const strike = game.strike ?? `atk${e.power}`; // 攻撃を見ていない（つなぎ直した直後）なら、威力から決める
-      if (e.net <= 0) SFX.block();
-      stage(`<h2>攻撃 ${e.power} 対 守備 ${used}</h2>${row([cardHtml(strike), '<span class="vs">対</span>', ...(e.cards.length ? e.cards.map(c => cardHtml(c.type)) : ['<span class="vs">守備なし</span>'])])}<p>${text(tag)}</p>`, true);
-      say(text(nm)); return wait(1700);
+      const { power } = CARDS[strike];
+      if (e.cards.length) fx.wall(to);
+      fx.shoot(from, to, power, 400);
+      await wait(400);
+      render();
+      if (e.net > 0) { SFX.boom[power](); fx.boom(to, power); fx.shake(to, 2 * power); if (power > 2) fx.shake($('table'), power === 4 ? 6 : 2); }
+      else {
+        SFX.block();
+        if (e.net < 0) { fx.shoot(to, from, power, 300); setTimeout(() => { if (from.isConnected && !game?.skip) fx.boom(from, 2); }, 300 * pace()); } else fx.boom(to, 2);
+      }
+      stage(`<h2>攻撃 ${e.power} 対 守備 ${used}</h2>${row([cardHtml(strike), '<span class="vs">対</span>', ...(e.cards.length ? e.cards.map(c => cardHtml(c.type)) : ['<span class="vs">守備なし</span>'])])}<p>${text(tag)}</p>`, 'hot battle');
+      say(text(nm)); return wait(650);
     }
     case 'transfer': {
       if (!e.count) return;
-      SFX.coin(); render();
       const open = mine(e.from) || mine(e.to);
       const text = name => `${name(e.from)} → ${name(e.to)} お金${e.count}枚`;
+      SFX.cash(e.count); fx.cash(townEl(e.from), townEl(e.to), e.count);
       say(text(nm));
-      stage(`<h2>${text(tag)}</h2>${row(open ? e.cards.map(c => cardHtml(c.type)) : Array(e.count).fill(backHtml('gold')))}`);
-      return wait(open ? 1600 : 1000);
+      stage(`<h2>${text(tag)}</h2>${row(open ? e.cards.map(c => cardHtml(c.type)) : Array(e.count).fill(backHtml('gold')))}`, 'battle');
+      await wait(340); render();
+      return wait(460);
     }
     case 'out':
       SFX.out(); render(); say(`${nm(e.seat)}はお金がなくなって脱落`);
-      stage(`<h2>${tag(e.seat)} 脱落</h2><p>お金カードが0枚になった</p>`, true);
-      return wait(1600);
+      fx.boom(townEl(e.seat), 4); fx.shake(townEl(e.seat), 5);
+      stage(`<h2>${tag(e.seat)} 脱落</h2><p>お金カードが0枚になった</p>`, 'hot battle');
+      return wait(1200);
     case 'end':
       unstage(); render(); return wait(500);
   }
@@ -236,7 +307,7 @@ async function confirm(label) {
 
 /* ---------- 初めての人へのヒント。場面ごとに1回だけ、いつもの案内の代わりに出す ---------- */
 const TIPS = {
-  gold: '山札を1枚引こう。まずは「お金」がおすすめ。お金カードが0枚になると脱落',
+  gold: '一番お金を集めた国の勝ち！ まずは「お金」を引こう。0枚になると脱落',
   strike: '攻撃カードがある！ タップすると、ねらう国をえらべる。山札を引いてもいい',
   target: 'ねらう国をタップ。ミサイルや戦闘機がない国は、守りがうすい',
   defense: 'お金カードを1枚払うと「守備」を引ける。持っておくと、攻撃されたときに守れる',
@@ -389,7 +460,7 @@ async function start() {
   const rng = makeRng(gameSeed ^ 0x9e3779b9);
   const names = Array.from({ length: total }, (_, i) => i < humans ? (humans > 1 ? `プレイヤー${i + 1}` : 'あなた') : CPU_NAMES[i - humans]);
   const first = opt.janken ? await janken(names, humans, rng, keep) : Math.floor(rng() * total);
-  uncover(); unstage();
+  uncover(); unstage(); resetBoard();
   $('acts').innerHTML = ''; $('prompt').textContent = ''; showTip('');
   const opener = first < humans ? first : 0;
   game = { local: true, humans, view: opener, holder: null, S: null };
@@ -398,7 +469,7 @@ async function start() {
   const cpu = makeCpu(rng);
   const agents = names.map((_, i) => ({ decide: (view, req) => keep((i < humans ? human : cpu).decide(view, req)) }));
   const result = await playGame({
-    names, first, agents, seed: gameSeed, appeal: opt.appeal, getSeat: () => game.view,
+    names, first, agents, seed: gameSeed, appeal: opt.appeal, startGold: opt.gold, getSeat: () => game.view,
     onEvent: async (e, S) => {
       if (id !== gameId) return NEVER;
       if (e.type === 'start') { game.S = S; await keep(handOverPhone(S)); }
@@ -426,6 +497,7 @@ function showResult({ winners, reason, table }, streak, choices, next) {
   const head = !names.length ? '全員脱落。勝者なし' : names.length > 1 ? `${names.join('と')}が同点で勝ち` : `${names[0]}の勝ち！`;
   const order = [...table].sort((a, b) => b.alive - a.alive || b.worth - a.worth);
   cover(`<h2>${head}</h2>${streak ? `<p class="streak">${streak}</p>` : ''}<p>${reason === 'empty' ? 'お金の山札がなくなって終了' : '最後まで残って終了'}</p>
+    ${game.best ? `<p class="best"><small>一番の見せ場</small>${tag(game.best.seat)}が${game.best.text}</p>` : ''}
     <ol class="rank">${order.map(p => `<li class="${winners.includes(p.seat) ? 'win' : ''}"><div class="top"><span>${tag(p.seat)}</span><span>${p.alive ? formatMoney(p.worth) : '脱落'}</span></div>
       ${p.gold.length ? `<div class="row">${sortHand(p.gold).map(c => cardHtml(c.type)).join('')}</div>` : ''}</li>`).join('')}</ol>
     ${choices.map(([v, label], i) => `<button class="btn${i ? '' : ' main'}" data-v="${v}">${label}</button>`).join('')}`, table.map(p => p.name));
@@ -433,20 +505,23 @@ function showResult({ winners, reason, table }, streak, choices, next) {
   tap($('cover'), '[data-v]').then(next);
 }
 
-function stopGame() { gameId++; ui = {}; document.querySelectorAll('.fly').forEach(el => el.remove()); uncover(); unstage(); }
+function stopGame() { gameId++; ui = {}; document.querySelectorAll('.fly').forEach(el => el.remove()); uncover(); unstage(); resetBoard(); }
 function toTitle() { stopGame(); showScreen('title'); drawSetup(); }
 
 /* ---------- ネット対戦に貸す盤面。進行はサーバーが決め、ここは描くことと聞くことだけをする ---------- */
 const table = {
   // 盤面を開き直す。前の演出と判断待ちは、ここで止まる
-  open(view, hooks) {
+  // best は、つなぎ直しても見せ場を忘れないため。fresh なら新しい対局
+  open(view, { fresh, ...hooks }) {
+    const best = fresh ? null : game?.best;
     stopGame();
-    game = { humans: 1, view: view.seat, holder: null, S: view, ...hooks };
+    game = { best, humans: 1, view: view.seat, holder: null, S: view, ...hooks };
     showScreen('table');
     say(''); table.cancel();
   },
   show(view) { game.S = view; render(); },
   play: (event, view) => guard(gameId)(onEvent(event, view)),
+  record(event, view) { game.S = view; record(event); }, // 演出を飛ばしたとき
   ask: (view, request) => guard(gameId)(human.decide(view, request)),
   cancel() {
     ui = {};
@@ -474,6 +549,8 @@ function drawSetup() {
   $('streak').textContent = `${opt.total}人戦 ${now}連勝中（最高 ${best}）`;
   $('optFirst').innerHTML = [[false, 'ランダム'], [true, 'じゃんけん']].map(([v, t]) => `<button type="button" data-j="${v}" aria-pressed="${opt.janken === v}">${t}</button>`).join('');
   $('optFirst').onclick = ev => { const b = ev.target.closest('[data-j]'); if (b) { opt.janken = b.dataset.j === 'true'; saveOpt(); drawSetup(); } };
+  $('optGold').innerHTML = [2, 3].map(n => `<button type="button" data-g="${n}" aria-pressed="${opt.gold === n}">${n}枚${n === 3 ? '（長く残れる）' : ''}</button>`).join('');
+  $('optGold').onclick = ev => { const b = ev.target.closest('[data-g]'); if (b) { opt.gold = Number(b.dataset.g); saveOpt(); drawSetup(); } };
   $('go').textContent = `はじめる（人間${opt.humans}人${cpus ? ` と CPU${cpus}人` : ''}）`;
   $('optAppeal').checked = opt.appeal;
   $('optAppeal').disabled = opt.total < 3;
@@ -484,38 +561,37 @@ function drawChips() {
 }
 document.querySelector('.rulesBody').innerHTML = `
   <h2>ルール</h2>
-  <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li><li>人間が全員脱落したら、「結果まで早送り」で残りを飛ばせる（ネット対戦を除く）</li></ul>
+  <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li><li>人間が全員脱落したら、「結果まで早送り」で残りを飛ばせる（ネット対戦を除く）</li><li>演出の途中で画面に触れると、次へ進む</li></ul>
   <h3>はじめの人</h3><ul><li>ランダムで決めるか、じゃんけんで決めるかを選べる。そこから時計回り</li></ul>
-  <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
+  <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚。お金はタイトルで3枚も選べる（ネット対戦は2枚）。3枚のほうが、早く脱落しにくい</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
   <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
   <h3>相手の手札</h3><ul><li>分かるのは、合計の枚数と町の様子だけ</li><li>守備が1枚だけのときは、町に何も出ない</li></ul>
   <div class="towns">${[
     [{ money: 0, defense: 0, soldiers: 0 }, 'お金 1〜2枚'], [{ money: 1, defense: 0, soldiers: 0 }, 'お金 3〜5枚'], [{ money: 2, defense: 0, soldiers: 0 }, 'お金 6枚以上'],
     [{ money: 1, defense: 1, soldiers: 0 }, '守備 2〜3枚'], [{ money: 1, defense: 2, soldiers: 0 }, '守備 4枚以上'], [{ money: 1, defense: 0, soldiers: 3 }, '攻撃 1枚ごとに兵隊1人'],
-  ].map(([t, label]) => `<div><span style="background:${SKY[t.money]}">${townSvg(t)}</span><b>${label}</b>${townText(t)}</div>`).join('')}</div>
+  ].map(([t, label]) => `<div><span class="view" data-t='${JSON.stringify(t)}' style="background:${SKY[t.money]}"></span><b>${label}</b>${townText(t)}</div>`).join('')}</div>
   <h3>連勝</h3><ul><li>人間1人のとき、CPUに続けて勝った数を人数ごとに数える</li><li>負けるか、途中でやめると0に戻る。同点は数が変わらない</li><li>ネット対戦は数えない</li></ul>
   <h3>ネット対戦</h3><ul><li>部屋を作り、コードか招待リンクを送って集まる。空いた席にはCPUが入る</li><li>自分の番は90秒、守備と募集の返事は60秒まで。過ぎると、その判断だけCPUが打つ</li><li>通信が切れても、同じ端末なら続きに戻れる。いない間はCPUが打つ</li><li>終わったら、同じメンバーでもう一回遊べる。戻っていない人の分はCPUが打ち、途中からでも戻れる</li></ul>
   <h3>攻撃と守備</h3><ul><li>守備カードは何枚でも使える</li><li>攻撃が上回った数だけ、守った人がお金カードを渡す</li><li>守備が上回った数だけ、攻撃した人がお金カードを渡す</li>
   <li>どのお金カードが渡るかは、どちらの場合もランダム</li><li>使ったカードは破棄。山札には戻らない</li></ul>
   <h3>募集（案その1）</h3><ul><li>自分の番が来る前に2回以上攻撃されたら、2回目から募集できる</li><li>攻撃した人以外の全員から、カードを1枚ずつもらう。どれを渡すかは渡す人が選ぶ</li><li>最後のお金1枚は渡さなくてよい</li></ul>
   <h3>カード（全50枚）</h3><div class="gallery">${Object.entries(CARDS).map(([t, c]) => `<div>${cardHtml(t)}<b>${c.special ? '3種で1枚' : `${c.count}枚`}</b>${c.text || ''}</div>`).join('')}</div>`;
+document.querySelectorAll('.towns .view').forEach(el => { const town = makeTown(true); town.update(JSON.parse(el.dataset.t)); el.append(town.el); });
 document.querySelectorAll('[data-rules]').forEach(b => { b.onclick = () => { $('rules').showModal(); document.querySelector('.rulesBody').scrollTop = 0; }; });
 $('rulesClose').onclick = () => $('rules').close();
 $('fan').innerHTML = ['def2', 'atk4', 'g100', 'evAlien', SPECIALS[0]].map((t, i) =>
   cardHtml(t).replace('<div ', `<div style="transform:translate(${(i - 2) * 62}px,${Math.abs(i - 2) * 7}px) rotate(${(i - 2) * 7}deg)" `)).join('');
 $('optAppeal').onchange = ev => { opt.appeal = ev.target.checked; saveOpt(); };
-$('setup').onsubmit = ev => { ev.preventDefault(); if (opt.guided) start(); else openGuide(true); };
+$('setup').onsubmit = ev => { ev.preventDefault(); start(); };
+$('table').addEventListener('click', ev => { if (!ev.target.closest('button')) skipStep(); });
 
 /* ---------- あそびかた（3D の絵つき4枚。横に送って読む） ---------- */
 const slides = document.querySelector('.slides'), LAST = slides.children.length - 1;
 const slideNow = () => Math.min(LAST, Math.max(0, Math.round(slides.scrollLeft / (slides.clientWidth || 1))));
 let guide = {};
-// first は、初めての人が「はじめる」を押したとき。飛ばしても読み終えても、そのまま対局が始まる
-function openGuide(first = false) {
-  opt.guided = true; saveOpt();
-  const canPlay = first || (!$('title').hidden && opt.humans === 1);
-  guide = { first, canPlay };
+function openGuide() {
+  guide = { canPlay: !$('title').hidden && opt.humans === 1 };
   $('guide').showModal();
   slides.scrollLeft = 0;
   drawGuide();
@@ -523,15 +599,14 @@ function openGuide(first = false) {
 function drawGuide() {
   const at = slideNow();
   document.querySelectorAll('.dots i').forEach((d, i) => d.classList.toggle('on', i === at));
-  $('guidePrev').textContent = at === LAST ? 'もどる' : guide.first ? 'とばす' : 'とじる';
-  $('guideNext').textContent = at < LAST ? 'つぎへ' : !guide.canPlay ? 'とじる' : opt.humans === 1 ? 'ヒントつきで遊ぶ' : 'はじめる';
+  $('guidePrev').textContent = at === LAST ? 'もどる' : 'とじる';
+  $('guideNext').textContent = at < LAST ? 'つぎへ' : guide.canPlay ? 'ヒントつきで遊ぶ' : 'とじる';
 }
 const slideTo = i => slides.scrollTo({ left: i * slides.clientWidth, behavior: REDUCED ? 'auto' : 'smooth' });
 slides.onscroll = drawGuide;
 $('guidePrev').onclick = () => {
   if (slideNow() === LAST) return slideTo(LAST - 1);
   $('guide').close();
-  if (guide.first) start();
 };
 $('guideNext').onclick = () => {
   if (slideNow() < LAST) return slideTo(slideNow() + 1);

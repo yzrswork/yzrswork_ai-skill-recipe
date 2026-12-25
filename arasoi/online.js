@@ -124,9 +124,10 @@ export function setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, unco
     }
     room.again = false;
     if (msg.type === 'snapshot' || !room.playing) {
+      const fresh = !room.playing;
       // 対局の始まりか、つなぎ直した後。前の演出と判断待ちは捨てて、今の盤面から続ける
       Object.assign(room, { playing: true, queue: [], shown: null, asked: null, pumping: false });
-      table.open(msg.view, { hurry: () => room?.queue.length > 2 ? .3 : room?.queue.length ? .6 : 1, onRender: drawNotes });
+      table.open(msg.view, { fresh, hurry: () => room?.queue.length > 2 ? .3 : room?.queue.length ? .6 : 1, onRender: drawNotes });
     }
     room.queue.push(msg);
     drawNotes();
@@ -143,7 +144,10 @@ export function setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, unco
   }
   async function show({ view, events = [], pending }) {
     if (room.asked !== null && room.asked !== pending?.decisionId) { room.asked = null; table.cancel(); }
-    if (document.hidden || room.queue.length > SKIP_AT) table.clearStage();
+    if (document.hidden || room.queue.length > SKIP_AT) {
+      table.clearStage();
+      for (const event of events) table.record(event, view);
+    }
     else {
       const views = viewsFor(room.shown, view, events);
       for (const [i, event] of events.entries()) await table.play(event, views[i]);
