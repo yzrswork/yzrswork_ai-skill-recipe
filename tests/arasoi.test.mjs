@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { CARDS, SPECIALS, buildDecks, createGame, eventFor, formatMoney, isKind, makeRng, playGame, stepGame, townOf, viewFor } from '../arasoi/engine.js';
 import { makeCpu } from '../arasoi/cpu.js';
-import { armsDrawn, isPeace } from '../arasoi/peace.js';
+import { armsDrawn, isPeace, isSettled, watchPeace } from '../arasoi/peace.js';
 
 const run = async (n, seed, { appeal = true, onTrace } = {}) => {
   const rng = makeRng(seed ^ 0x9e3779b9);
@@ -408,4 +408,26 @@ test('裏エンディングは、全員が最後までお金の山札だけを�
     count[only]++;
   }
   assert.ok(count.true > 100 && count.false > 100);
+});
+
+test('「平和に解決した！」は、攻撃が一度もなく、お金の山札がなくなった局だけ', async () => {
+  const count = { true: 0, false: 0 };
+  for (const n of [2, 3, 4]) for (let seed = 0; seed < 200; seed++) {
+    const rng = makeRng(seed), cpu = makeCpu(rng), seen = {}, late = {};
+    let strikes = 0;
+    const decide = (view, req) => {
+      const answer = req.type === 'turn' && rng() < .8 ? { action: 'gold' } : cpu.decide(view, req);
+      if (answer.action === 'strike') strikes++;
+      return answer;
+    };
+    const result = await playGame({ names: ['A', 'B', 'C', 'D'].slice(0, n), agents: Array(n).fill({ decide }), seed, first: seed % n, onEvent: e => {
+      watchPeace(seen, e);
+      if (e.type !== 'start') watchPeace(late, e);
+    } });
+    const settled = strikes === 0 && result.reason === 'empty';
+    assert.equal(isSettled(result, seen), settled, `${n}人 種${seed}`);
+    assert.equal(isSettled(result, late), false, '始まりを見ていなければ出さない');
+    count[settled]++;
+  }
+  assert.ok(count.true > 50 && count.false > 50);
 });

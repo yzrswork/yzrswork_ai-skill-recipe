@@ -128,7 +128,7 @@ export function setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, unco
       const fresh = !room.playing;
       // 対局の始まりか、つなぎ直した後。前の演出と判断待ちは捨てて、今の盤面から続ける
       Object.assign(room, { playing: true, queue: [], shown: null, asked: null, pumping: false });
-      table.open(msg.view, { fresh, hurry: () => room?.queue.length > 2 ? .3 : room?.queue.length ? .6 : 1, onRender: drawNotes });
+      table.open(msg.view, { fresh, log: msg.log, hurry: () => room?.queue.length > 2 ? .3 : room?.queue.length ? .6 : 1, onRender: drawNotes });
     }
     room.queue.push(msg);
     drawNotes();

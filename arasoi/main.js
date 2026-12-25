@@ -3,7 +3,7 @@ import { makeCpu } from './cpu.js';
 import { face, back } from './art.js';
 import { SKY, SKY_GONE, makeTown, townText } from './town.js';
 import { makeFx } from './fx.js';
-import { armsDrawn, isPeace } from './peace.js';
+import { armsDrawn, isPeace, isSettled, watchPeace } from './peace.js';
 import { setupOnline } from './online.js';
 
 const $ = id => document.getElementById(id);
@@ -236,6 +236,7 @@ function drawPast() {
 // 結果画面に出す、一番の見せ場。1人で見ている画面では、自分の分を先に選ぶ
 function record(e) {
   keepPast(e);
+  watchPeace(game.seen, e);
   const add = (score, seat, text) => {
     const point = score + (game.humans === 1 && mine(seat) ? 1000 : 0);
     if (point > (game.best?.point ?? 0)) game.best = { point, seat, text };
@@ -571,7 +572,7 @@ async function start() {
   uncover(); unstage(); resetBoard();
   $('acts').innerHTML = ''; $('prompt').textContent = ''; showTip('');
   const opener = first < humans ? first : 0;
-  game = { local: true, humans, view: opener, holder: null, S: null };
+  game = { local: true, humans, view: opener, holder: null, S: null, seen: {} };
   showScreen('table');
   if (humans > 1) cover('');
   const cpu = makeCpu(rng);
@@ -597,11 +598,11 @@ async function start() {
     if (streak) streak += `<small>最高 ${streakOf(total).best}連勝</small>`;
   }
   const peace = humans === total && isPeace(result, opt.gold);
-  showResult(result, { streak, peace, view: game.S }, [['again', 'もう一度'], ['title', 'タイトルへ']], v => v === 'again' ? start() : toTitle());
+  showResult(result, { streak, peace, settled: isSettled(result, game.seen), view: game.S }, [['again', 'もう一度'], ['title', 'タイトルへ']], v => v === 'again' ? start() : toTitle());
 }
 
 // view は終局の盤面。ネット対戦で、いない間に終わっていたら無い
-function showResult({ winners, reason, table }, { streak = '', peace = false, view = null }, choices, next) {
+function showResult({ winners, reason, table }, { streak = '', peace = false, settled = false, view = null }, choices, next) {
   const foot = `<div class="foot">${choices.map(([v, label], i) => `<button class="btn${i ? '' : ' main'}" data-v="${v}">${label}</button>`).join('')}</div>`;
   if (peace) {
     SFX.win();
@@ -613,7 +614,7 @@ function showResult({ winners, reason, table }, { streak = '', peace = false, vi
   }
   const names = winners.map(tag);
   if (winners.length) SFX.win();
-  const head = !names.length ? '全員脱落。勝者なし' : names.length > 1 ? `${names.join('と')}が同点で勝ち` : `${names[0]}の勝ち！`;
+  const head = settled ? '平和に解決した！' : !names.length ? '全員脱落。勝者なし' : names.length > 1 ? `${names.join('と')}が同点で勝ち` : `${names[0]}の勝ち！`;
   const order = [...table].sort((a, b) => b.alive - a.alive || b.worth - a.worth);
   cover(`<div class="body"><h2>${head}</h2>${streak ? `<p class="streak">${streak}</p>` : ''}<p>${reason === 'empty' ? 'お金の山札がなくなって終了' : '最後まで残って終了'}${view ? `<br>攻撃と守備の山札から引いたカード ${armsDrawn(view)}枚` : ''}</p>
     ${game?.best ? `<p class="best"><small>一番の見せ場</small>${tag(game.best.seat)}が${game.best.text}</p>` : ''}
@@ -629,11 +630,12 @@ function toTitle() { stopGame(); showScreen('title'); drawSetup(); }
 /* ---------- ネット対戦に貸す盤面。進行はサーバーが決め、ここは描くことと聞くことだけをする ---------- */
 const table = {
   // 盤面を開き直す。前の演出と判断待ちは、ここで止まる
-  // best と past は、つなぎ直しても見せ場と記録を忘れないため。fresh なら新しい対局
-  open(view, { fresh, ...hooks }) {
-    const { best, past } = fresh ? {} : game ?? {};
+  // best、past、seen は、つなぎ直しても見せ場と記録を忘れないため。fresh なら新しい対局。log はサーバーに残っている、ここまでの出来事
+  open(view, { fresh, log = [], ...hooks }) {
+    const { best, past, seen = {} } = fresh ? {} : game ?? {};
+    for (const event of log) watchPeace(seen, event);
     stopGame();
-    game = { best, past, humans: 1, view: view.seat, holder: null, S: view, ...hooks };
+    game = { best, past, seen, humans: 1, view: view.seat, holder: null, S: view, ...hooks };
     showScreen('table');
     say(''); table.cancel();
   },
@@ -650,7 +652,8 @@ const table = {
   },
   prompt(text) { $('prompt').textContent = text; },
   clearStage: unstage,
-  result: (result, extra, choices, next) => showResult(result, extra, choices, next),
+  // 終局の盤面が無い（いない間に終わった）ときは、攻撃があったか分からない
+  result: (result, extra, choices, next) => showResult(result, { ...extra, settled: !!extra.view && isSettled(result, game.seen) }, choices, next),
 };
 
 /* ---------- タイトルとルール ---------- */
