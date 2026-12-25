@@ -1,3 +1,4 @@
+import { toggleCard, paymentPreview, defendResult } from './choices.js';
 import { CARDS, SPECIALS, isKind, powerOf, worthOf, formatMoney, makeRng, playGame } from './engine.js';
 import { makeCpu } from './cpu.js';
 import { face, back } from './art.js';
@@ -352,8 +353,8 @@ const TIPS = {
   target: 'ねらう国をタップ。ミサイルや戦闘機がない国は、守りがうすい',
   defense: 'お金カードを1枚払うと「守備」を引ける。持っておくと、攻撃されたときに守れる',
   attack: '「攻撃」の山札も引ける。攻撃カードのほかに、イベントも入っている',
-  defend: '攻撃された！ 守備カードをえらんで守ろう。足りない数だけ、お金カードを渡す',
-  bare: '攻撃された！ 守備カードがないので、攻撃の数だけお金カードを渡す',
+  defend: '守備カードをえらんで守ろう。足りない数だけ、お金カードを渡す',
+  bare: '守備カードがないので、攻撃の数だけお金カードを渡す',
   appeal: '連続で攻撃された！ 募集すると、攻撃した国以外からカードを1枚ずつもらえる',
 };
 function tip(key) {
@@ -369,22 +370,30 @@ function choose({ prompt, cards, min, max = min, label }) {
   return new Promise(resolve => {
     let selected = [];
     const done = v => { ui = {}; $('prompt').textContent = ''; $('acts').innerHTML = ''; $('hand').onclick = null; render(); resolve(v); };
-    const draw = () => {
-      ui = { pickable: cards.map(c => c.id), selected };
-      render();
-      $('prompt').textContent = prompt;
-      $('acts').innerHTML = `<button class="btn main" data-ok ${selected.length < min ? 'disabled' : ''}>${label(cards.filter(c => selected.includes(c.id)))}</button>`;
-      $('acts').querySelector('[data-ok]').onclick = () => done(selected);
+    ui = { pickable: cards.map(c => c.id), selected: [] };
+    render();
+    $('prompt').textContent = prompt;
+    $('acts').innerHTML = '<button class="btn main" data-ok></button>';
+    const ok = $('acts').querySelector('[data-ok]');
+    const update = () => {
+      ok.disabled = selected.length < min;
+      ok.innerHTML = label(cards.filter(c => selected.includes(c.id)));
     };
+    ok.onclick = () => done(selected);
     $('hand').onclick = ev => {
-      const id = Number(ev.target.closest('[data-card]:not(:disabled)')?.dataset.card ?? NaN);
-      if (Number.isNaN(id)) return;
-      if (selected.includes(id)) selected = selected.filter(x => x !== id);
-      else if (max === 1) selected = [id];
-      else if (selected.length < max) selected = [...selected, id];
-      draw();
+      const card = ev.target.closest('[data-card]:not(:disabled)');
+      if (!card) return;
+      selected = toggleCard(selected, Number(card.dataset.card), max);
+      ui.selected = selected;
+      // ボタンを作り直さず、フォーカスと手札のスクロール位置を保つ
+      for (const button of $('hand').querySelectorAll('[data-card]')) {
+        const pressed = selected.includes(Number(button.dataset.card));
+        button.classList.toggle('sel', pressed);
+        button.setAttribute('aria-pressed', pressed);
+      }
+      update();
     };
-    draw();
+    update();
   });
 }
 
@@ -443,7 +452,7 @@ function closeSheet() {
   $('shade').hidden = $('sheet').hidden = true;
   $('sheet').innerHTML = '';
 }
-const sheetHead = (view, title, sub, card = '') => `<div class="head">${card}<p>${title}<small>${sub}</small></p><span class="note" data-note="${view.seat}"></span></div>`;
+const sheetHead = (view, title, sub, card = '') => `<div class="head">${card}<p>${title}<small role="status">${sub}</small></p><span class="note" data-note="${view.seat}"></span></div>`;
 
 function openTargets(view, card, aim, { back, pick }) {
   const rivals = view.players.filter(p => p.seat !== view.seat && p.alive);
@@ -477,6 +486,7 @@ function choosePay(view) {
           b.classList.toggle('sel', b === el);
           b.setAttribute('aria-pressed', b === el);
         }
+        $('sheet').querySelector('.head small').textContent = paymentPreview(view.hand, types.get(picked)[0]);
         $('sheet').querySelector('[data-ok]').disabled = false;
       },
     });
@@ -502,12 +512,6 @@ const human = {
     return answer;
   },
 };
-// 守備を決める前に、その選び方でどうなるかを知らせる。相手のお金の枚数は分からないので「最大」とする
-function defendResult(view, net) {
-  const gold = view.hand.filter(c => isKind(c, 'gold')).length;
-  if (net > 0) return net >= gold ? `お金を${gold}枚すべて渡して脱落` : `お金を${net}枚渡す`;
-  return net ? `返り討ち。相手からお金を最大${-net}枚もらう` : 'ぴったり防ぐ。お金は動かない';
-}
 async function askHuman(view, req) {
   if (req.type === 'turn') {
     for (;;) {
@@ -519,12 +523,13 @@ async function askHuman(view, req) {
     }
   }
   if (req.type === 'defend') {
-    showTip(tip(view.hand.some(c => isKind(c, 'defense')) ? 'defend' : 'bare'));
-    return choose({ prompt: `${nm(req.from)}から攻撃 ${req.power}。守備カードは何枚でも使える`, cards: view.hand.filter(c => isKind(c, 'defense')), min: 0, max: Infinity,
+    const hint = tip(view.hand.some(c => isKind(c, 'defense')) ? 'defend' : 'bare');
+    showTip(hint ? `${nm(req.from)}から攻撃 ${req.power}。${hint}` : '');
+    return choose({ prompt: `${nm(req.from)}から攻撃 ${req.power}。守備は何枚でも選べる`, cards: view.hand.filter(c => isKind(c, 'defense')), min: 0, max: Infinity,
       label: s => `${s.length ? `守備 ${powerOf(s)} で守る` : '守らない'}<small>${defendResult(view, req.power - powerOf(s))}</small>` });
   }
   if (req.type === 'donate') {
-    return choose({ prompt: `${nm(req.to)}が募集中。1枚わたす`, cards: view.hand.filter(c => req.allowed.includes(c.id)), min: 1, label: () => '渡す' });
+    return choose({ prompt: `${nm(req.to)}が募集中。1枚わたす`, cards: view.hand.filter(c => req.allowed.includes(c.id)), min: 1, label: ([card]) => card ? `「${CARDS[card.type].name}」を渡す` : 'カードをえらぶ' });
   }
   // appeal
   showTip(tip('appeal'));
@@ -695,7 +700,7 @@ document.querySelector('.rulesBody').innerHTML = `
   ].map(([t, label]) => `<div><span class="view" data-t='${JSON.stringify(t)}' style="background:${SKY[t.money]}"></span><b>${label}</b>${townText(t)}</div>`).join('')}</div></section>
   <h3>連勝</h3><ul><li>人間1人のとき、CPUに続けて勝った数を人数ごとに数える</li><li>負けるか、途中でやめると0に戻る。同点は数が変わらない</li><li>ネット対戦は数えない</li></ul>
   <h3>ネット対戦</h3><ul><li>部屋を作り、コードか招待リンクを送って集まる。空いた席にはCPUが入る</li><li>自分の番は90秒、守備と募集の返事は60秒まで。過ぎると、その判断だけCPUが打つ</li><li>通信が切れても、同じ端末なら続きに戻れる。いない間はCPUが打つ</li><li>終わったら、同じメンバーでもう一回遊べる。戻っていない人の分はCPUが打ち、途中からでも戻れる</li></ul>
-  <h3>攻撃と守備</h3><ul><li>守備カードは何枚でも使える</li><li>攻撃が上回った数だけ、守った人がお金カードを渡す</li><li>守備が上回った数だけ、攻撃した人がお金カードを渡す</li>
+  <h3>攻撃と守備</h3><ul><li>守備は何枚でも選べる</li><li>攻撃が上回った数だけ、守った人がお金カードを渡す</li><li>守備が上回った数だけ、攻撃した人がお金カードを渡す</li>
   <li>どのお金カードが渡るかは、どちらの場合もランダム</li><li>使ったカードは破棄。山札には戻らない</li></ul>
   <h3>募集</h3><ul><li>自分の番が来る前に2回以上攻撃されたら、2回目から募集できる</li><li>攻撃した人以外の全員から、カードを1枚ずつもらう。どれを渡すかは渡す人が選ぶ</li><li>最後のお金1枚は渡さなくてよい</li></ul>
   <h3>カード（全50枚）</h3><div class="gallery">${Object.entries(CARDS).map(([t, c]) => `<div>${cardHtml(t)}<b>${c.special ? '3種で1枚' : `${c.count}枚`}</b>${c.text || ''}</div>`).join('')}</div>`;

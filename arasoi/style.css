@@ -159,6 +159,8 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 #hand .card.dim{filter:brightness(.8) saturate(.6)}
 #hand .card.can{transform:translateY(-5px)}
 #hand .card.sel{transform:translateY(-13px);box-shadow:0 0 0 3px var(--paper),0 0 0 6px var(--ink);z-index:2}
+#hand .card.sel::after{content:"✓";position:absolute;right:2px;top:2px;width:20px;border-radius:50%;background:var(--ink);color:white;font:bold 15px/20px sans-serif;text-align:center}
+#hand .card.can:focus-visible{z-index:3;outline:3px solid var(--blue);outline-offset:-5px}
 #bar{position:sticky;bottom:0;z-index:6;min-height:98px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px}
 #prompt{font-weight:700;font-size:14px;line-height:1.4;text-align:center;background:rgba(251,246,232,.92);border-radius:9px;padding:4px 8px}
 #prompt:empty{visibility:hidden}
@@ -176,6 +178,7 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 @keyframes rise{from{transform:translateY(24px);opacity:0}}
 #sheet .head{display:flex;align-items:center;gap:10px;font-weight:900;line-height:1.35}
 #sheet .head p{flex:1;min-width:0}#sheet .head .card{--cw:44px}
+#sheet:has(.pays .sel) .head small{color:var(--blue);font-variant-numeric:tabular-nums;font-weight:900}
 #sheet .head .note{flex:none;padding:1px 8px;border-radius:8px;background:var(--paper2);font-size:13px;font-variant-numeric:tabular-nums}
 #sheet .head .note:empty{display:none}#sheet .head .note.late{background:var(--red);color:#fff}
 #sheet .targets{display:flex;gap:8px}#sheet .rival{height:96px;border-color:var(--red)}
