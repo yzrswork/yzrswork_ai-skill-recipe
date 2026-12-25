@@ -5,6 +5,7 @@
 | ファイル | 役割 |
 |---|---|
 | `engine.js` | ルールとカードの枚数。画面に触らない |
+| `choices.js` | 手札の選択、支払い後の残高と守備結果の見通し |
 | `cpu.js` | CPU の判断。自分の手札と、公開情報（手札の合計枚数、町の様子、山札の残り）だけを見る |
 | `town.js` | 町の表示。手札の様子（`townOf` の結果）に合わせて `img/town/` の絵を重ねる |
 | `fx.js` | 弾、爆発、城壁、札束の演出。裏で流れ、進行は待たせない |
@@ -17,7 +18,7 @@
 | `config.js` | ネット対戦の接続先 URL。変えるときはここだけ |
 
 - 動かす: リポジトリ直下で `python3 -m http.server 8000`、`http://localhost:8000/arasoi/`
-- テスト: `node --test tests/arasoi.test.mjs`
+- テスト: `node --test tests/arasoi.test.mjs tests/arasoi-choices.test.mjs`
 - 通信のテスト: `npm ci --prefix arasoi-server` の後に `node --test arasoi/net.test.mjs`。`wrangler dev` を起動し、人間2接続とCPUで最後まで対局する
 - ネット対戦を手元で動かす: `npm --prefix arasoi-server run dev` も起動し、`http://localhost:8000/arasoi/?server=http://localhost:8787` を開く。`?server=` は localhost でだけ効く
 - 初めての人（この端末に設定も連勝もない人）には、対局中、場面ごとに1回ずつヒントを出す。どこまで出したかは localStorage の `arasoi-settings`（`tips`）に置く。あそびかたは、タイトルとロビーからいつでも読める
