@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "render": "node render.cjs"
+  },
+  "dependencies": {
+    "@fontsource/m-plus-rounded-1c": "5.3.1",
+    "three": "0.188.0"
+  }
+}

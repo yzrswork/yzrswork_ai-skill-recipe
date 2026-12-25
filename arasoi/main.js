@@ -15,7 +15,9 @@ const seed = params.has('seed') ? Number(params.get('seed')) : null;
 
 /* ---------- 設定 ---------- */
 const KEY = 'arasoi-settings';
-const opt = { total: 3, humans: 1, janken: false, appeal: true, sound: true, fast: false };
+const opt = { total: 3, humans: 1, janken: false, appeal: true, sound: true, fast: false, guided: true, tips: null };
+// 初めての人にだけ、最初の「はじめる」であそびかたを見せ、対局中にヒントを出す。tips は、もう出したヒント（null なら出さない）
+try { if (!localStorage.getItem(KEY) && !localStorage.getItem('arasoi-streak')) Object.assign(opt, { guided: false, tips: {} }); } catch { /* 同下 */ }
 try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY))); } catch { /* 保存できない環境では毎回初期値 */ }
 const saveOpt = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)); } catch { /* 同上 */ } };
 
@@ -48,6 +50,7 @@ const SFX = {
   draw: () => beep([[520, 0, .08]]), attack: () => beep([[150, 0, .22], [95, .07, .3]], 'sawtooth'),
   block: () => beep([[700, 0, .09], [940, .07, .14]]), event: () => beep([[330, 0, .2], [440, .13, .2], [587, .26, .4]]),
   coin: () => beep([[880, 0, .07], [1175, .07, .2]]), out: () => beep([[300, 0, .2], [220, .18, .4]]),
+  turn: () => beep([[659, 0, .1], [784, .1, .1], [1047, .2, .3]]),
   win: () => beep([[523, 0, .2], [659, .15, .2], [784, .3, .5]]),
 };
 
@@ -71,11 +74,17 @@ let game = null, gameId = 0;
 const guard = id => async promise => { const v = await promise; return id === gameId ? v : NEVER; };
 const wait = ms => {
   const id = gameId;
-  return new Promise(r => setTimeout(() => { if (id === gameId) r(); }, ms * (opt.fast ? .4 : 1) * (game?.hurry?.() ?? 1)));
+  if (game?.skip) return Promise.resolve();
+  return new Promise(r => {
+    const done = () => { if (id === gameId) r(); };
+    if (game) game.wake = done; // 早送りを押したら、待っている演出もすぐ終える
+    setTimeout(done, ms * (opt.fast ? .4 : 1) * (game?.hurry?.() ?? 1));
+  });
 };
 
 function showScreen(name) {
   for (const id of ['title', 'net', 'lobby', 'table']) $(id).hidden = id !== name;
+  if (name === 'table') $('guide').close(); // ロビーで読んでいる間に始まったとき
 }
 function cover(html, names) { put($('cover'), `<div class="panel">${html}</div>`, names); $('cover').hidden = false; }
 const uncover = () => { $('cover').hidden = true; };
@@ -113,6 +122,11 @@ function render() {
   const gap = hand.length > 1 ? Math.min(6, Math.max(46 - cw, (room - cw * hand.length) / (hand.length - 1))) : 6;
   $('hand').style.setProperty('--gap', `${gap}px`);
   $('hand').scrollLeft = scroll;
+  // 人間が全員脱落したら、残りは CPU どうし。結果まで飛ばせる
+  if (game.local && !game.skip && !S.over && !$('skip') && S.players.slice(0, game.humans).every(p => !p.alive)) {
+    $('acts').innerHTML = '<button class="btn main" id="skip">結果まで早送り</button>';
+    $('skip').onclick = () => { game.skip = true; $('acts').innerHTML = ''; game.wake?.(); };
+  }
   game.onRender?.();
 }
 const say = text => { $('log').textContent = text; };
@@ -145,6 +159,7 @@ const mine = seat => seat === game.view;
 async function onEvent(e, S) {
   game.S = S;
   ui = {};
+  if (game.skip && e.type !== 'end') return;
   switch (e.type) {
     case 'start':
       render(); say(`${e.removed ? `お金カード${e.removed}枚を抜いた。` : ''}${nm(e.first)}からスタート`);
@@ -219,6 +234,24 @@ async function confirm(label) {
   $('acts').innerHTML = '';
 }
 
+/* ---------- 初めての人へのヒント。場面ごとに1回だけ、いつもの案内の代わりに出す ---------- */
+const TIPS = {
+  gold: '山札を1枚引こう。まずは「お金」がおすすめ。お金カードが0枚になると脱落',
+  strike: '攻撃カードがある！ タップすると、ねらう国をえらべる。山札を引いてもいい',
+  target: 'ねらう国をタップ。ミサイルや戦闘機がない国は、守りがうすい',
+  defense: 'お金カードを1枚払うと「守備」を引ける。持っておくと、攻撃されたときに守れる',
+  attack: '「攻撃」の山札も引ける。攻撃カードのほかに、イベントも入っている',
+  defend: '攻撃された！ 守備カードをえらんで守ろう。足りない数だけ、お金カードを渡す',
+  bare: '攻撃された！ 守備カードがないので、攻撃の数だけお金カードを渡す',
+  appeal: '連続で攻撃された！ 募集すると、攻撃した国以外からカードを1枚ずつもらえる',
+};
+function tip(key) {
+  if (!opt.tips || opt.tips[key] || game.humans > 1) return '';
+  opt.tips[key] = true; saveOpt();
+  return TIPS[key];
+}
+const showTip = text => { $('tip').textContent = text; $('tip').hidden = !text; };
+
 /* ---------- 人の操作 ---------- */
 // 手札から選ぶ。cancel を渡したときだけ null で戻れる
 function choose({ prompt, cards, min, max = min, label, cancel }) {
@@ -248,11 +281,15 @@ function choose({ prompt, cards, min, max = min, label, cancel }) {
 function chooseMove(view, can) {
   return new Promise(resolve => {
     const attacks = view.hand.filter(c => isKind(c, 'attack'));
-    let card = null;
+    const gold = view.hand.filter(c => isKind(c, 'gold')).length;
+    const hint = (attacks.length && tip('strike')) || tip('gold') || (can.defense && gold > 2 && tip('defense')) || (can.attack && tip('attack')) || '';
+    let card = null, aim = null;
     const done = v => { ui = {}; $('hand').onclick = $('decks').onclick = $('rivals').onclick = null; $('prompt').textContent = ''; $('acts').innerHTML = ''; render(); resolve(v); };
     const draw = () => {
       ui = { can: card === null ? can : null, pickable: attacks.map(c => c.id), selected: [card], targets: card !== null };
       render();
+      if (card !== null) aim ??= tip('target');
+      showTip(card !== null ? aim : hint);
       $('prompt').textContent = card !== null ? '攻撃する相手をえらぶ'
         : `山札を1枚引く${attacks.length ? '、または攻撃カードをえらぶ' : ''}${can.defense ? '' : '（守備を引くにはお金2枚以上）'}`;
       $('acts').innerHTML = card !== null ? '<button class="btn">えらび直す</button>' : '';
@@ -284,30 +321,39 @@ async function handOverPhone(view) {
 const human = {
   async decide(view, req) {
     await handOverPhone(view);
-    const gold = view.hand.filter(c => isKind(c, 'gold'));
-    if (req.type === 'turn') {
-      for (;;) {
-        const move = await chooseMove(view, req.can);
-        if (move.action !== 'defense') return move;
-        const pay = await choose({ prompt: '払うお金カードを1枚えらぶ（金額は関係なし）', cards: gold, min: 1, label: () => '払って守備を引く', cancel: 'やめる' });
-        if (pay) return { action: 'defense', pay: pay[0] };
-      }
-    }
-    if (req.type === 'defend') {
-      return choose({ prompt: `${nm(req.from)}から攻撃 ${req.power}。守備カードは何枚でも使える`, cards: view.hand.filter(c => isKind(c, 'defense')), min: 0, max: Infinity,
-        label: s => s.length ? `守備 ${powerOf(s)} で守る` : '守らない' });
-    }
-    if (req.type === 'donate') {
-      return choose({ prompt: `${nm(req.to)}が募集中。1枚わたす`, cards: view.hand.filter(c => req.allowed.includes(c.id)), min: 1, label: () => '渡す' });
-    }
-    // appeal
-    $('prompt').textContent = '連続で攻撃された！ 攻撃した人以外から1枚ずつ募集できる';
-    $('acts').innerHTML = '<button class="btn" data-v="">しない</button><button class="btn main" data-v="1">募集する</button>';
-    const yes = await tap($('acts'), '[data-v]');
-    $('prompt').textContent = ''; $('acts').innerHTML = '';
-    return !!yes;
+    if (game.humans === 1) SFX.turn();
+    const answer = await askHuman(view, req);
+    showTip('');
+    return answer;
   },
 };
+async function askHuman(view, req) {
+  const gold = view.hand.filter(c => isKind(c, 'gold'));
+  if (req.type === 'turn') {
+    for (;;) {
+      const move = await chooseMove(view, req.can);
+      showTip('');
+      if (move.action !== 'defense') return move;
+      const pay = await choose({ prompt: '払うお金カードを1枚えらぶ（金額は関係なし）', cards: gold, min: 1, label: () => '払って守備を引く', cancel: 'やめる' });
+      if (pay) return { action: 'defense', pay: pay[0] };
+    }
+  }
+  if (req.type === 'defend') {
+    showTip(tip(view.hand.some(c => isKind(c, 'defense')) ? 'defend' : 'bare'));
+    return choose({ prompt: `${nm(req.from)}から攻撃 ${req.power}。守備カードは何枚でも使える`, cards: view.hand.filter(c => isKind(c, 'defense')), min: 0, max: Infinity,
+      label: s => s.length ? `守備 ${powerOf(s)} で守る` : '守らない' });
+  }
+  if (req.type === 'donate') {
+    return choose({ prompt: `${nm(req.to)}が募集中。1枚わたす`, cards: view.hand.filter(c => req.allowed.includes(c.id)), min: 1, label: () => '渡す' });
+  }
+  // appeal
+  showTip(tip('appeal'));
+  $('prompt').textContent = '連続で攻撃された！ 攻撃した人以外から1枚ずつ募集できる';
+  $('acts').innerHTML = '<button class="btn" data-v="">しない</button><button class="btn main" data-v="1">募集する</button>';
+  const yes = await tap($('acts'), '[data-v]');
+  $('prompt').textContent = ''; $('acts').innerHTML = '';
+  return !!yes;
+}
 
 /* ---------- 進行 ---------- */
 const HANDS = ['グー', 'チョキ', 'パー'];
@@ -344,9 +390,9 @@ async function start() {
   const names = Array.from({ length: total }, (_, i) => i < humans ? (humans > 1 ? `プレイヤー${i + 1}` : 'あなた') : CPU_NAMES[i - humans]);
   const first = opt.janken ? await janken(names, humans, rng, keep) : Math.floor(rng() * total);
   uncover(); unstage();
-  $('acts').innerHTML = ''; $('prompt').textContent = '';
+  $('acts').innerHTML = ''; $('prompt').textContent = ''; showTip('');
   const opener = first < humans ? first : 0;
-  game = { humans, view: opener, holder: null, S: null };
+  game = { local: true, humans, view: opener, holder: null, S: null };
   showScreen('table');
   if (humans > 1) cover('');
   const cpu = makeCpu(rng);
@@ -405,7 +451,7 @@ const table = {
   cancel() {
     ui = {};
     $('hand').onclick = $('decks').onclick = $('rivals').onclick = null;
-    $('acts').innerHTML = ''; $('prompt').textContent = '';
+    $('acts').innerHTML = ''; $('prompt').textContent = ''; showTip('');
     render();
   },
   prompt(text) { $('prompt').textContent = text; },
@@ -438,7 +484,7 @@ function drawChips() {
 }
 document.querySelector('.rulesBody').innerHTML = `
   <h2>ルール</h2>
-  <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li></ul>
+  <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li><li>人間が全員脱落したら、「結果まで早送り」で残りを飛ばせる（ネット対戦を除く）</li></ul>
   <h3>はじめの人</h3><ul><li>ランダムで決めるか、じゃんけんで決めるかを選べる。そこから時計回り</li></ul>
   <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
@@ -459,7 +505,42 @@ $('rulesClose').onclick = () => $('rules').close();
 $('fan').innerHTML = ['def2', 'atk4', 'g100', 'evAlien', SPECIALS[0]].map((t, i) =>
   cardHtml(t).replace('<div ', `<div style="transform:translate(${(i - 2) * 62}px,${Math.abs(i - 2) * 7}px) rotate(${(i - 2) * 7}deg)" `)).join('');
 $('optAppeal').onchange = ev => { opt.appeal = ev.target.checked; saveOpt(); };
-$('setup').onsubmit = ev => { ev.preventDefault(); start(); };
+$('setup').onsubmit = ev => { ev.preventDefault(); if (opt.guided) start(); else openGuide(true); };
+
+/* ---------- あそびかた（3D の絵つき4枚。横に送って読む） ---------- */
+const slides = document.querySelector('.slides'), LAST = slides.children.length - 1;
+const slideNow = () => Math.min(LAST, Math.max(0, Math.round(slides.scrollLeft / (slides.clientWidth || 1))));
+let guide = {};
+// first は、初めての人が「はじめる」を押したとき。飛ばしても読み終えても、そのまま対局が始まる
+function openGuide(first = false) {
+  opt.guided = true; saveOpt();
+  const canPlay = first || (!$('title').hidden && opt.humans === 1);
+  guide = { first, canPlay };
+  $('guide').showModal();
+  slides.scrollLeft = 0;
+  drawGuide();
+}
+function drawGuide() {
+  const at = slideNow();
+  document.querySelectorAll('.dots i').forEach((d, i) => d.classList.toggle('on', i === at));
+  $('guidePrev').textContent = at === LAST ? 'もどる' : guide.first ? 'とばす' : 'とじる';
+  $('guideNext').textContent = at < LAST ? 'つぎへ' : !guide.canPlay ? 'とじる' : opt.humans === 1 ? 'ヒントつきで遊ぶ' : 'はじめる';
+}
+const slideTo = i => slides.scrollTo({ left: i * slides.clientWidth, behavior: REDUCED ? 'auto' : 'smooth' });
+slides.onscroll = drawGuide;
+$('guidePrev').onclick = () => {
+  if (slideNow() === LAST) return slideTo(LAST - 1);
+  $('guide').close();
+  if (guide.first) start();
+};
+$('guideNext').onclick = () => {
+  if (slideNow() < LAST) return slideTo(slideNow() + 1);
+  $('guide').close();
+  if (!guide.canPlay) return;
+  opt.tips = {}; saveOpt();
+  start();
+};
+document.querySelectorAll('[data-guide]').forEach(b => { b.onclick = () => openGuide(); });
 $('sound').onclick = () => { opt.sound = !opt.sound; saveOpt(); drawChips(); };
 $('speed').onclick = () => { opt.fast = !opt.fast; saveOpt(); drawChips(); };
 let quitArmed = 0;
@@ -476,4 +557,5 @@ drawSetup(); drawChips();
 const online = setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, uncover, tap, toTitle, table });
 $('netOpen').onclick = online.open;
 // iPhone は、指で触れた処理の中でしか音を使い始められない。ネット対戦の音は通信が届いたときに鳴るので、先に用意しておく
-addEventListener('click', () => { if (online.active()) beep([]); });
+// 部屋に入る操作のあと、番が来るまで一度も触れない人もいるので、入口の画面で触れたときから用意する
+addEventListener('click', () => { if (online.active() || !$('net').hidden) beep([]); });
