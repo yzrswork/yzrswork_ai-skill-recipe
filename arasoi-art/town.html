@@ -1,0 +1,57 @@
+<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0;background:#bcd9df}</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import * as T from 'three';
+// 町（320 x 200）と演出用の小さな絵。斜め見下ろしで描いてから、縮めて色数を減らし、輪郭を足す
+const W=320,H=200,K=4,name=new URLSearchParams(location.search).get('s');
+const R=new T.WebGLRenderer({antialias:false,alpha:true,preserveDrawingBuffer:true});R.setSize(W*K,H*K);R.setClearColor(0,0);R.shadowMap.enabled=true;R.shadowMap.type=T.BasicShadowMap;
+const sc=new T.Scene();const sun=new T.DirectionalLight('#fff4dd',2.5);sun.position.set(-6,12,4);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.03;Object.assign(sun.shadow.camera,{left:-8,right:8,top:8,bottom:-8});sc.add(sun);sc.add(new T.HemisphereLight('#f2f8ff','#a09a90',1.75));
+let sd=11;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;
+const M=(c,o={})=>new T.MeshLambertMaterial({color:c,...o});
+const add=(g,m,x,y,z,sh=true)=>{const o=new T.Mesh(g,typeof m==='string'?M(m):m);o.position.set(x,y,z);o.castShadow=sh;o.receiveShadow=true;sc.add(o);return o};
+const box=(w,h,d,c,x,y,z)=>add(new T.BoxGeometry(w,h,d),c,x,y+h/2,z);
+const cyl=(r,h,c,x,y,z,n=16,r2=r)=>add(new T.CylinderGeometry(r2,r,h,n),c,x,y+h/2,z);
+const N=6,P=i=>i-(N-1)/2;
+const face=(w,h,wall,lit,dark,p=.6)=>{const cx=Math.max(2,Math.round(w/.2)),cy=Math.max(2,Math.round(h/.24)),c=document.createElement('canvas');c.width=cx*8;c.height=cy*8;const g=c.getContext('2d');g.fillStyle=wall;g.fillRect(0,0,c.width,c.height);for(let i=0;i<cx;i++)for(let j=0;j<cy;j++){g.fillStyle=rnd()<p?lit:dark;g.fillRect(i*8+2,j*8+2,4,4)}const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.magFilter=T.NearestFilter;return M('#fff',{map:t})};
+const tower=(i,j,w,h,wall,o={})=>{const s=face(w,h,wall,o.lit||'#ffe58a',o.dark||'#34495e',o.p),r=M(o.roof||'#8f99a3');const m=new T.Mesh(new T.BoxGeometry(w,h,w),[s,s,r,r,s,s]);m.position.set(P(i),h/2,P(j));m.castShadow=m.receiveShadow=true;sc.add(m);if(o.top!==false)box(w*.4,.14,w*.4,'#6b7680',P(i)-.05,h,P(j))};
+const ground=(c,side,road,rc='#6f757c')=>{box(N,.5,N,side,0,-.52,0);for(let i=0;i<N;i++)for(let j=0;j<N;j++){const r=road&&(i===3||j===2);box(1,.02,1,r?rc:(i+j)%2?c[0]:c[1],P(i),-.02,P(j));if(r&&!(i===3&&j===2)){const v=i===3;for(const o of[-.28,.22])box(v?.06:.22,.012,v?.22:.06,'#e9dfb4',P(i)+(v?0:o),0,P(j)+(v?o:0))}}};
+const tree=(i,j,a=0,b=0,s=1)=>{cyl(.05,.16,'#7a5535',P(i)+a,0,P(j)+b,6);add(new T.ConeGeometry(.2*s,.5*s,7),'#2f7d46',P(i)+a,.16+.25*s,P(j)+b)};
+const house=(i,j,w,rf,ry=0)=>{const g=new T.Group();const b=new T.Mesh(new T.BoxGeometry(.6,.36,.5),M(w));b.position.y=.18;const r=new T.Mesh(new T.CylinderGeometry(.02,.5,.34,4),M(rf));r.position.y=.53;r.rotation.y=Math.PI/4;r.scale.set(1,1,.86);const d=new T.Mesh(new T.BoxGeometry(.13,.22,.02),M('#6d4630'));d.position.set(-.1,.11,.26);const k=new T.Mesh(new T.BoxGeometry(.02,.13,.13),M('#7fc0d8'));k.position.set(.31,.2,.05);for(const m of[b,r,d,k]){m.castShadow=m.receiveShadow=true;g.add(m)}g.position.set(P(i),0,P(j)+.05);g.rotation.y=ry;sc.add(g)};
+const S={
+ ruins(){ground(['#8b7f70','#7f7466'],'#5e4a3a',true,'#5b5a58');for(const[i,j,h]of[[0,0,1.5],[1,1,.9],[2,0,1.9],[4,0,1.1],[5,1,1.6],[0,4,.9],[1,3,.6],[4,4,.7]]){for(let a=0;a<4;a++)for(let b=0;b<4;b++){const e=a===0||b===0||a===3||b===3;if(!e&&rnd()<.8)continue;const q=h*(.25+.75*rnd());box(.19,q,.19,['#a89c8d','#988c7e','#b5a998'][Math.floor(rnd()*3)],P(i)-.29+a*.19,0,P(j)-.29+b*.19)}}for(let k=0;k<34;k++)box(.1+rnd()*.12,.06+rnd()*.1,.1+rnd()*.1,'#665c51',rnd()*5.4-2.7,0,rnd()*5.4-2.7);for(const[i,j]of[[2,4],[5,5],[1,5]]){cyl(.34,.02,'#4a4038',P(i),0,P(j));cyl(.2,.025,'#332c27',P(i),0,P(j))}
+  for(const[x,z,h]of[[P(2),P(0),1.6],[P(5),P(1),1.4]]){for(let k=0;k<4;k++)add(new T.IcosahedronGeometry(.15+k*.07,0),['#4b4745','#5e5a58','#75706d','#8c8784'][k],x+k*.1,h+k*.3,z,false);add(new T.ConeGeometry(.16,.4,6),'#f07b2c',x,h-.05,z,false)}},
+ peace(){ground(['#79b765','#6fae5c'],'#8a6544',true);house(0,0,'#f6ecd8','#c9503c');house(1,1,'#e9d9b4','#3f75a5');house(2,0,'#f3dfd2','#c9503c');house(4,0,'#f6ecd8','#4b8f6d');house(5,1,'#e9d9b4','#c9503c');house(0,3,'#f3dfd2','#3f75a5');house(1,4,'#f6ecd8','#d08a35');house(5,3,'#e9d9b4','#3f75a5');box(.94,.03,.94,'#4f9fc4',P(4),0,P(4));box(.94,.03,.94,'#4f9fc4',P(5),0,P(4));box(.94,.03,.94,'#4f9fc4',P(4),0,P(5));for(const t of[[1,0],[0,1],[2,1],[4,1],[5,0],[0,4],[0,5],[2,3],[2,5],[5,5],[1,3],[4,3]]){tree(...t,-.2,-.15);tree(...t,.2,.18,.85)}box(.7,.55,.6,'#d9d2c4',P(2),0,P(4));box(.24,.95,.24,'#d9d2c4',P(2)-.15,0,P(4)-.1);add(new T.ConeGeometry(.2,.3,4),'#a43c33',P(2)-.15,1.1,P(4)-.1)},
+ city(){ground(['#b9b7a6','#afad9c'],'#8a6544',true);tower(0,0,.82,2.2,'#7f8fb0');tower(1,0,.78,2.75,'#4c7fa8',{lit:'#fff0a8'});tower(2,0,.8,2.1,'#b7616b');tower(4,0,.82,2.6,'#8d78b5');tower(5,0,.78,2.2,'#3f9c98');tower(0,1,.78,1.6,'#c98f4a');tower(1,1,.8,2.2,'#d6d2c6',{dark:'#5b7f9c'});tower(2,1,.75,1.5,'#6d9b6e');tower(4,1,.8,1.9,'#d8b04a',{roof:'#f0c94f'});tower(5,1,.75,1.3,'#b7616b');tower(0,3,.78,1.2,'#4c7fa8');tower(1,3,.8,1.6,'#8d78b5');tower(5,3,.75,1.1,'#d6d2c6',{dark:'#5b7f9c'});cyl(.03,.4,'#d0432b',P(1),2.85,P(0));
+  cyl(.44,.3,'#e8e2d2',P(4),0,P(4),20);cyl(.32,.31,'#58a552',P(4),0,P(4),20);for(const[i,j]of[[2,3],[4,3],[2,4]])tree(i,j,.1,.05,1.1);for(const[i,j,n]of[[0,5,5],[1,5,8],[1,4,4],[2,5,6]])cyl(.24,n*.075,'#f2bf35',P(i),0,P(j),14);for(const[x,z]of[[P(3)-.2,1.9],[P(3)+.2,-.9],[1.8,P(2)+.2],[-1.6,P(2)-.2]])box(.17,.12,.17,['#d0432b','#f4c33c','#ffffff','#3f75a5'][Math.floor(rnd()*4)],x,.01,z)},
+ gone(){ground(['#9a8d79','#8f826f'],'#5e4a3a',false);for(let k=0;k<16;k++)box(.1+rnd()*.14,.05+rnd()*.07,.1+rnd()*.12,'#6f6558',rnd()*5.2-2.6,0,rnd()*5.2-2.6);cyl(.07,2.1,'#5a4a3c',0,0,0,8);const f=add(new T.BoxGeometry(1.25,.75,.05),'#f6f1e4',.45,1.7,-.45);f.rotation.y=Math.PI/4},
+ // ここから下は1つずつ切り抜いて使う
+ soldier(){cyl(.62,.5,'#33422a',0,0,0,12);cyl(.6,1.35,'#4f7040',0,.45,0,12,.48);box(.5,.6,.35,'#3c5531',-.42,.9,-.42);add(new T.SphereGeometry(.56,14,10),'#f0c9a0',0,2.2,0);add(new T.SphereGeometry(.68,14,8,0,7,0,1.6),'#35552c',0,2.3,0);cyl(.09,2.5,'#3a3330',.62,.25,.35,8);box(.2,.5,.2,'#7a5535',.62,.6,.35)},
+ missile(){box(3.6,.5,1.7,'#4b5d3c',0,.45,0);box(.95,.95,1.6,'#5e7550',1.35,.9,0);box(.06,.45,1.1,'#a9d8e6',1.85,1.25,0);for(const x of[-1.25,0,1.25])for(const z of[-.8,.8]){const w=cyl(.42,.3,'#22302f',x,0,z,14);w.position.y=.42;w.rotation.x=Math.PI/2}for(const z of[-.42,.42]){const g=new T.Group();const b=new T.Mesh(new T.CylinderGeometry(.3,.3,2.7,12),M('#f7f5ee'));const n=new T.Mesh(new T.ConeGeometry(.3,.75,12),M('#d0432b'));n.position.y=1.7;const k=new T.Mesh(new T.CylinderGeometry(.31,.31,.25,12),M('#d0432b'));k.position.y=-.9;g.add(b,n,k);g.position.set(-.35,2,z);g.rotation.z=-.75;g.traverse(m=>{m.castShadow=true});sc.add(g)}},
+ jet(){const g=new T.Group();const b=new T.Mesh(new T.CylinderGeometry(.12,.42,3.6,10),M('#dfe5ea'));b.rotation.z=-Math.PI/2;const n=new T.Mesh(new T.ConeGeometry(.13,.7,10),M('#d0432b'));n.position.x=2.1;n.rotation.z=-Math.PI/2;const w=new T.Shape();w.moveTo(.7,0);w.lineTo(-1.1,1.9);w.lineTo(-1.5,1.9);w.lineTo(-1.2,0);w.lineTo(-1.5,-1.9);w.lineTo(-1.1,-1.9);const wi=new T.Mesh(new T.ExtrudeGeometry(w,{depth:.1,bevelEnabled:false}),M('#8b99a5'));wi.rotation.x=-Math.PI/2;const f=new T.Mesh(new T.BoxGeometry(.8,.95,.1),M('#d0432b'));f.position.set(-1.35,.6,0);const c=new T.Mesh(new T.SphereGeometry(.3,10,8),M('#4f9fc4'));c.scale.set(1.7,.8,.8);c.position.set(.5,.32,0);g.add(b,n,wi,f,c);sc.add(g)},
+ wall(){for(const[x,h,w]of[[-2.6,2.3,1.3],[2.6,2.3,1.3]]){box(w,h,1.3,'#8fa6ad',x,0,0);for(const a of[-.45,.45])for(const b of[-.45,.45])box(.4,.4,.4,'#a9bdc2',x+a,h,b)}box(4.2,1.7,.9,'#9fb4ba',0,0,0);for(let k=-1.6;k<=1.7;k+=.8)box(.45,.4,.95,'#b3c5c9',k,1.7,0);for(const[x,y]of[[-1.3,.35],[.2,.35],[1.4,.35],[-.5,.95],[.9,.95]])box(.75,.12,.02,'#6f868d',x,y,.46)},
+ stone(){add(new T.IcosahedronGeometry(1,1),'#a7ada6',0,0,0)},
+ shell(){add(new T.SphereGeometry(1,16,12),'#3b4648',0,0,0);add(new T.SphereGeometry(.28,8,6),'#aab6b8',.35,.62,.62)},
+ rocket(){const g=new T.Group();const b=new T.Mesh(new T.CylinderGeometry(.42,.42,2.4,12),M('#f7f5ee')),n=new T.Mesh(new T.ConeGeometry(.42,1,12),M('#d0432b'));n.position.y=1.7;g.add(b,n);for(const a of[0,1,2,3]){const f=new T.Mesh(new T.BoxGeometry(.08,.8,.7),M('#d0432b'));f.position.set(Math.sin(a*1.57)*.55,-.95,Math.cos(a*1.57)*.55);f.rotation.y=a*1.57;g.add(f)}const k=new T.Mesh(new T.ConeGeometry(.32,1,10),M('#f7a92c',{emissive:'#f7a92c',emissiveIntensity:.7}));k.position.y=-1.8;k.rotation.x=Math.PI;g.add(k);g.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),new T.Vector3(1,0,-1).normalize());sc.add(g)},
+ cash(){for(const[y,c]of[[0,'#86ad74'],[.32,'#93b981'],[.64,'#9fc68c']])box(2.6,.28,1.35,c,(y-.3)*.12,y,0);box(.55,1,1.42,'#f3e6b4',0,0,0);cyl(.3,.04,'#e8b54a',.85,.93,0,12);cyl(.3,.04,'#e8b54a',-.85,.93,0,12)},
+ boom1(){puffs([[0,0,0,.9]],['#fff6c9'])},boom2(){puffs([[0,0,0,1.25],[.9,.5,.2,.8],[-.8,.6,.3,.85],[.1,1.1,0,.8]],['#fff1a8','#f9b233','#f39a26'])},
+ boom3(){puffs([[0,.2,0,1.3],[1.2,.6,.3,.95],[-1.2,.7,.2,1],[.3,1.7,0,1],[-.5,1.3,.8,.7]],['#f39a26','#e5612c','#d0432b','#f9b233'])},
+ boom4(){puffs([[0,.6,0,1.1],[1.3,1.1,.3,.85],[-1.3,1.2,.2,.9],[.3,2.3,0,.9]],['#6b6460','#857d77','#5a5451','#9a928b'])},
+};
+const glow=c=>M(c,{emissive:c,emissiveIntensity:.35});
+function puffs(list,colors){list.forEach(([x,y,z,r],i)=>add(new T.IcosahedronGeometry(r,1),glow(colors[i%colors.length]),x,y,z,false))}
+const TOWN=['ruins','peace','city','gone'].includes(name);
+S[name]();
+const h=TOWN?6.35:({soldier:7,missile:9,jet:9,wall:11,stone:14,shell:12,rocket:10,cash:13}[name]||11),a=W/H,C=new T.OrthographicCamera(-h*a/2,h*a/2,h/2,-h/2,.1,80);const d=20;C.position.set(d,d*.8165,d);C.lookAt(0,0,0);C.position.y+=TOWN?1.12:.6;C.updateMatrixWorld();
+R.render(sc,C);
+const c=Object.assign(document.createElement('canvas'),{width:W,height:H}),g=c.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(R.domElement,0,0,W,H);
+const im=g.getImageData(0,0,W,H),q=im.data,al=new Uint8Array(W*H);for(let i=0;i<W*H;i++)al[i]=q[i*4+3]>120?1:0;
+let x0=W,y0=H,x1=0,y1=0;
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,o=i*4;const n=(x&&al[i-1])||(x<W-1&&al[i+1])||(y&&al[i-W])||(y<H-1&&al[i+W]);
+ if(al[i]||n){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+ if(!al[i]){q[o]=n?34:0;q[o+1]=n?48:0;q[o+2]=n?47:0;q[o+3]=n?255:0;continue}
+ const t=((x+y)%2?-1:1)*4;for(let k=0;k<3;k++)q[o+k]=Math.max(0,Math.min(255,Math.round((q[o+k]+t)/24)*24));q[o+3]=255}
+g.putImageData(im,0,0);
+let out=c;if(!TOWN){out=Object.assign(document.createElement('canvas'),{width:x1-x0+1,height:y1-y0+1});out.getContext('2d').drawImage(c,-x0,-y0)}
+window.webp=out.toDataURL('image/webp',1);window.size=[out.width,out.height,x0,y0,x1,y1]; // 品質1は可逆
+document.title='done';
+</script>

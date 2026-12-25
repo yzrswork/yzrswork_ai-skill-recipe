@@ -127,7 +127,8 @@ const gold = p => p.hand.filter(c => isKind(c, 'gold'));
 const living = state => state.players.filter(p => p.alive);
 const remove = (p, cards) => { p.hand = p.hand.filter(c => !cards.includes(c)); };
 
-export function createGame({ names, first = 0, appeal = true, seed }) {
+export function createGame({ names, first = 0, appeal = true, seed, startGold = START_GOLD }) {
+  if (startGold !== 2 && startGold !== 3) throw new RangeError('はじめのお金は2枚か3枚です');
   if (names.length < 2 || names.length > 4 || !Number.isInteger(first) || first < 0 || first >= names.length) {
     throw new RangeError('人数または開始座席が不正です');
   }
@@ -142,7 +143,7 @@ export function createGame({ names, first = 0, appeal = true, seed }) {
   if (names.length === 2) state.removed = decks.gold.splice(0, DUEL_REMOVED_GOLD);
   for (const p of state.players) {
     p.hand.push(decks.defense.splice(decks.defense.findIndex(c => c.type === 'def1'), 1)[0]);
-    for (let i = 0; i < START_GOLD; i++) p.hand.push(decks.gold.pop());
+    for (let i = 0; i < startGold; i++) p.hand.push(decks.gold.pop());
   }
   return state;
 }
@@ -418,9 +419,9 @@ export function stepGame(state, action, snapshots = null) {
 
 // ローカル対戦用。onTrace はルール検査専用で、配信には使わない。
 // 従来の rng 引数は初期シードの取得にだけ使い、対局中の CPU の消費量に依存しない。
-export async function playGame({ names, first, appeal, seed, rng, agents, getSeat = () => null, onEvent, onTrace }) {
+export async function playGame({ names, first, appeal, seed, startGold, rng, agents, getSeat = () => null, onEvent, onTrace }) {
   if (seed === undefined && rng) seed = Math.floor(rng() * 4294967296);
-  let state = createGame({ names, first, appeal, seed });
+  let state = createGame({ names, first, appeal, seed, startGold });
   let action;
   for (;;) {
     const snapshots = onEvent || onTrace ? [] : undefined;
