@@ -353,8 +353,8 @@ const TIPS = {
   target: 'ねらう国をタップ。ミサイルや戦闘機がない国は、守りがうすい',
   defense: 'お金カードを1枚払うと「守備」を引ける。持っておくと、攻撃されたときに守れる',
   attack: '「攻撃」の山札も引ける。攻撃カードのほかに、イベントも入っている',
-  defend: '守備カードをえらんで守ろう。足りない数だけ、お金カードを渡す',
-  bare: '守備カードがないので、攻撃の数だけお金カードを渡す',
+  defend: '攻撃された！ 守備カードをえらんで守ろう。足りない数だけ、お金カードを渡す',
+  bare: '攻撃された！ 守備カードがないので、攻撃の数だけお金カードを渡す',
   appeal: '連続で攻撃された！ 募集すると、攻撃した国以外からカードを1枚ずつもらえる',
 };
 function tip(key) {
@@ -523,8 +523,7 @@ async function askHuman(view, req) {
     }
   }
   if (req.type === 'defend') {
-    const hint = tip(view.hand.some(c => isKind(c, 'defense')) ? 'defend' : 'bare');
-    showTip(hint ? `${nm(req.from)}から攻撃 ${req.power}。${hint}` : '');
+    showTip(tip(view.hand.some(c => isKind(c, 'defense')) ? 'defend' : 'bare'));
     return choose({ prompt: `${nm(req.from)}から攻撃 ${req.power}。守備は何枚でも選べる`, cards: view.hand.filter(c => isKind(c, 'defense')), min: 0, max: Infinity,
       label: s => `${s.length ? `守備 ${powerOf(s)} で守る` : '守らない'}<small>${defendResult(view, req.power - powerOf(s))}</small>` });
   }
