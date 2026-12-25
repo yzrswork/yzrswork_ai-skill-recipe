@@ -1,5 +1,6 @@
 // ネット対戦の画面と進行。通信は net.js、盤面の描画と演出は main.js（table）のものを使う。
 import { serverFor } from './config.js';
+import { isPeace } from './peace.js';
 import { NAME_LENGTH, cleanCode, cleanName, codeFromHash, createRoom, inviteUrl, joinRoom, openRoom, tokenStore, viewsFor } from './net.js';
 
 const SKIP_AT = 6; // 演出がこれだけ溜まったら、古い分は飛ばす
@@ -187,8 +188,10 @@ export function setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, unco
     result([...log, ...events].findLast(e => e.type === 'end').result);
   }
   function result(end) {
-    const { code } = room, token = store.token(code);
-    table.result(end, [...(token ? [['again', 'もう一回（同じメンバー）']] : []), ['new', '別の部屋で遊ぶ'], ['title', 'タイトルへ']], v => {
+    const { code, latest: { view, room: { seats } } } = room, token = store.token(code);
+    // 裏エンディングは人間だけの対局で出す。ロビーに戻った後の seats には CPU がいないので、名前まで比べる
+    const humans = end.table.every((p, i) => seats[i]?.name === p.name && !seats[i].cpu);
+    table.result(end, { peace: humans && isPeace(end), view }, [...(token ? [['again', 'もう一回（同じメンバー）']] : []), ['new', '別の部屋で遊ぶ'], ['title', 'タイトルへ']], v => {
       if (v !== 'again') { leave({ drop: true }); if (v === 'new') openForm(); return; }
       cover('<h2>部屋に戻っています…</h2><button class="btn" data-v="title">タイトルへ</button>');
       tap($('cover'), '[data-v]').then(() => leave());

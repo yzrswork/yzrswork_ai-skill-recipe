@@ -3,6 +3,7 @@ import { makeCpu } from './cpu.js';
 import { face, back } from './art.js';
 import { SKY, SKY_GONE, makeTown, townText } from './town.js';
 import { makeFx } from './fx.js';
+import { armsDrawn, isPeace } from './peace.js';
 import { setupOnline } from './online.js';
 
 const $ = id => document.getElementById(id);
@@ -595,19 +596,30 @@ async function start() {
     else { setStreak(total, 0); streak = now ? `${total}人戦の連勝は${now}でストップ` : ''; }
     if (streak) streak += `<small>最高 ${streakOf(total).best}連勝</small>`;
   }
-  showResult(result, streak, [['again', 'もう一度'], ['title', 'タイトルへ']], v => v === 'again' ? start() : toTitle());
+  const peace = humans === total && isPeace(result, opt.gold);
+  showResult(result, { streak, peace, view: game.S }, [['again', 'もう一度'], ['title', 'タイトルへ']], v => v === 'again' ? start() : toTitle());
 }
 
-function showResult({ winners, reason, table }, streak, choices, next) {
+// view は終局の盤面。ネット対戦で、いない間に終わっていたら無い
+function showResult({ winners, reason, table }, { streak = '', peace = false, view = null }, choices, next) {
+  const foot = `<div class="foot">${choices.map(([v, label], i) => `<button class="btn${i ? '' : ' main'}" data-v="${v}">${label}</button>`).join('')}</div>`;
+  if (peace) {
+    SFX.win();
+    cover(`<div class="body peace"><h2>ゲームクリア</h2><p class="praise">あなた達は凄い！！</p>
+      <ul>${table.map(p => `<li><img src="img/town/peace.webp" alt="">${tag(p.seat)}</li>`).join('')}</ul>
+      <p class="world">争いの無い世界！！！</p><p>kill me Elkとyzrsworkから感謝を！</p></div>${foot}`, table.map(p => p.name), 'result');
+    tap($('cover'), '[data-v]').then(next);
+    return;
+  }
   const names = winners.map(tag);
   if (winners.length) SFX.win();
   const head = !names.length ? '全員脱落。勝者なし' : names.length > 1 ? `${names.join('と')}が同点で勝ち` : `${names[0]}の勝ち！`;
   const order = [...table].sort((a, b) => b.alive - a.alive || b.worth - a.worth);
-  cover(`<div class="body"><h2>${head}</h2>${streak ? `<p class="streak">${streak}</p>` : ''}<p>${reason === 'empty' ? 'お金の山札がなくなって終了' : '最後まで残って終了'}</p>
-    ${game.best ? `<p class="best"><small>一番の見せ場</small>${tag(game.best.seat)}が${game.best.text}</p>` : ''}
+  cover(`<div class="body"><h2>${head}</h2>${streak ? `<p class="streak">${streak}</p>` : ''}<p>${reason === 'empty' ? 'お金の山札がなくなって終了' : '最後まで残って終了'}${view ? `<br>攻撃と守備の山札から引いたカード ${armsDrawn(view)}枚` : ''}</p>
+    ${game?.best ? `<p class="best"><small>一番の見せ場</small>${tag(game.best.seat)}が${game.best.text}</p>` : ''}
     <ol class="rank">${order.map(p => `<li class="${winners.includes(p.seat) ? 'win' : ''}"><div class="top"><span>${tag(p.seat)}</span><span>${p.alive ? formatMoney(p.worth) : '脱落'}</span></div>
       ${p.gold.length ? `<div class="row">${sortHand(p.gold).map(c => cardHtml(c.type)).join('')}</div>` : ''}</li>`).join('')}</ol></div>
-    <div class="foot">${choices.map(([v, label], i) => `<button class="btn${i ? '' : ' main'}" data-v="${v}">${label}</button>`).join('')}</div>`, table.map(p => p.name), 'result');
+    ${foot}`, table.map(p => p.name), 'result');
   tap($('cover'), '[data-v]').then(next);
 }
 
@@ -638,7 +650,7 @@ const table = {
   },
   prompt(text) { $('prompt').textContent = text; },
   clearStage: unstage,
-  result: (result, choices, next) => showResult(result, '', choices, next),
+  result: (result, extra, choices, next) => showResult(result, extra, choices, next),
 };
 
 /* ---------- タイトルとルール ---------- */
