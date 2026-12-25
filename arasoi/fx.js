@@ -6,7 +6,11 @@ const BOOM = { 2: 34, 3: 52, 4: 78 };
 
 // pace は演出の速さ（はやい、通信の追いつき）。still なら動きを出さない
 export function makeFx({ pace, still }) {
-  const center = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * .62]; };
+  // 横は町の絵の真ん中に合わせる（自分の欄では、町が欄の真ん中とは限らない）
+  const center = el => {
+    const r = el.getBoundingClientRect(), town = (el.querySelector('.town') ?? el).getBoundingClientRect();
+    return [town.left + town.width / 2, r.top + r.height * .62];
+  };
   function sprite(name, [x, y], width) {
     const el = Object.assign(new Image(), { src: art(name), alt: '', className: 'fx' });
     el.style.cssText = `left:${x}px;top:${y}px;width:${width}px`;
