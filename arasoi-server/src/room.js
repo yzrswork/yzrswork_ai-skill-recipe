@@ -27,10 +27,14 @@ function cleanName(value) {
 }
 
 // goneAt は接続が無くなった時刻。つながっている間は null
+// away はロビーにいない理由。'result' は前の対局から戻っていない、'left' は自分で出た。いるときは付けない
 function newSeat(name, now) {
   const token = randomBytes(32).toString('base64url');
   return { token, seat: { name, cpu: false, hash: hashOf(token), goneAt: now, actionIds: [] } };
 }
+
+// ロビーを仕切る人。いる人のうち、席の番号が一番小さい人（全員いなければ座席0）
+const hostOf = seats => Math.max(0, seats.findIndex(s => !s.cpu && !s.away));
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -145,8 +149,8 @@ export class Room extends DurableObject {
     switch (msg.type) {
       case 'action': return this.#act(room, seat, msg, now);
       case 'config': {
-        if (seat !== 0) return 'host_only';
         if (room.phase !== 'lobby') return 'already_started';
+        if (seat !== hostOf(room.seats)) return 'host_only';
         const { total, appeal } = msg;
         if (!Number.isInteger(total) || total < 2 || total > 4 || typeof appeal !== 'boolean') return 'bad_config';
         if (total < room.seats.length) return 'too_many_players';
@@ -154,9 +158,15 @@ export class Room extends DurableObject {
         return this.#commit(room, now);
       }
       case 'start': {
-        if (seat !== 0) return 'host_only';
         if (room.phase !== 'lobby') return 'already_started';
+        if (seat !== hostOf(room.seats)) return 'host_only';
         return this.#start(room, now);
+      }
+      case 'again': return this.#again(room, seat, now);
+      case 'leave': {
+        if (room.phase !== 'lobby') return 'already_started';
+        room.seats[seat].away = 'left';
+        return this.#commit(room, now);
       }
       default: return 'unknown_type';
     }
@@ -179,7 +189,26 @@ export class Room extends DurableObject {
 
   // ---- 対局 ----
 
+  // 同じメンバーでもう一回。最初に押した人が部屋をロビーに戻し、続く人はそこに加わる。
+  // 席の番号は変えない（人は必ず CPU より前にいるので、CPU を外してもずれない）。
+  // 押す前に次の対局が始まっていたら何もしない。つながった時点で、自分の席に戻っている
+  #again(room, seat, now) {
+    if (room.phase === 'over') {
+      const { LOBBY_MS, GAME_MS } = this.limits;
+      Object.assign(room, {
+        phase: 'lobby', seats: room.seats.filter(s => !s.cpu), last: room.log.findLast(e => e.type === 'end'), log: [],
+        lastDecisionId: room.game.decisionId, game: null, expiresAt: now + LOBBY_MS,
+      });
+      for (const s of room.seats) s.away = 'result';
+      this.ctx.waitUntil(this.#registry().extend(room.code, room.expiresAt + GAME_MS));
+    }
+    if (room.phase === 'lobby') delete room.seats[seat].away;
+    return this.#commit(room, now);
+  }
+
   #start(room, now) {
+    // ロビーにいない人の番は、待たずに CPU が打つ。戻ってきたら本人に返る
+    for (const s of room.seats) if (s.away && s.goneAt !== null) s.goneAt = Math.min(s.goneAt, now - this.limits.GRACE_MS);
     for (let i = 0; room.seats.length < room.total; i++) {
       room.seats.push({ name: CPU_NAMES[i], cpu: true, hash: null, goneAt: null, actionIds: [] });
     }
@@ -188,6 +217,8 @@ export class Room extends DurableObject {
     room.game = createGame({
       names: room.seats.map(s => s.name), first: randomUint32() % room.total, appeal: room.appeal, seed: randomBytes(32).toString('hex'),
     });
+    // 判断の番号は前の対局から続ける。遅れて届いた前の対局の操作が、同じ番号の判断に当たらないようにする
+    room.game.decisionId = room.lastDecisionId ?? 0;
     return this.#step(room, now);
   }
 
@@ -319,14 +350,16 @@ export class Room extends DurableObject {
   }
 
   // その座席に見せてよいものだけを、1つずつ書き出す
-  #stateFor({ code, phase, total, appeal, expiresAt, seats, seq, game, decision }, seat, now) {
+  #stateFor({ code, phase, total, appeal, expiresAt, seats, seq, game, decision, last }, seat, now) {
     const pending = game?.pending;
     return {
       v: PROTOCOL_VERSION, type: null, seq, now, you: seat,
       room: {
-        code, phase, total, appeal, expiresAt,
-        seats: seats.map((s, i) => ({ seat: i, name: s.name, cpu: s.cpu, connected: s.cpu || s.goneAt === null })),
+        code, phase, total, appeal, expiresAt, host: hostOf(seats),
+        seats: seats.map((s, i) => ({ seat: i, name: s.name, cpu: s.cpu, connected: s.cpu || s.goneAt === null, back: !s.away })),
       },
+      // 終局のときにいなかった人が、ロビーに戻る前に結果を見られるようにする
+      last: phase === 'lobby' && seats[seat].away === 'result' ? last : null,
       view: game && viewFor(game, seat),
       // 何を待っているか（守備か募集か）は書かない。判断の中身は本人にだけ送る
       waiting: decision && { seat: pending.seat, by: decision.cpuAt === null ? 'human' : 'cpu', deadline: decision.deadline },

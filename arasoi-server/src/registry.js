@@ -20,6 +20,11 @@ export class Registry extends DurableObject {
     return null;
   }
 
+  // 再戦で部屋の寿命が延びたとき。延ばさないと、使用中の部屋が数から漏れる
+  extend(code, expiresAt) {
+    this.ctx.storage.sql.exec('UPDATE rooms SET expires_at = ? WHERE code = ?', expiresAt, code);
+  }
+
   release(code) {
     this.ctx.storage.sql.exec('DELETE FROM rooms WHERE code = ?', code);
   }
