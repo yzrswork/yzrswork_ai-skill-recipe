@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { CARDS, SPECIALS, buildDecks, createGame, eventFor, formatMoney, isKind, makeRng, playGame, stepGame, townOf, viewFor } from '../arasoi/engine.js';
 import { makeCpu } from '../arasoi/cpu.js';
+import { armsDrawn, isPeace } from '../arasoi/peace.js';
 
 const run = async (n, seed, { appeal = true, onTrace } = {}) => {
   const rng = makeRng(seed ^ 0x9e3779b9);
@@ -388,4 +389,23 @@ test('はじめのお金は2枚か3枚。指定しなければ2枚で、同じ�
   assert.deepEqual(golds({ startGold: 3 }), [3, 3, 3]);
   assert.deepEqual(createGame({ names: ['A', 'B'], seed: 8 }), createGame({ names: ['A', 'B'], seed: 8, startGold: 2 }));
   for (const startGold of [0, 1, 4, '3', NaN]) assert.throws(() => createGame({ names: ['A', 'B'], seed: 8, startGold }), RangeError);
+});
+
+test('裏エンディングは、全員が最後までお金の山札だけを引いたときだけ', async () => {
+  const count = { true: 0, false: 0 };
+  for (const n of [2, 3, 4]) for (const startGold of [2, 3]) for (let seed = 0; seed < 200; seed++) {
+    const rng = makeRng(seed), cpu = makeCpu(rng);
+    let only = true, drawn = 0, last;
+    const decide = (view, req) => {
+      const answer = req.type === 'turn' && rng() < .95 ? { action: 'gold' } : cpu.decide(view, req);
+      if (req.type === 'turn' && answer.action !== 'gold') only = false;
+      if (['attack', 'defense'].includes(answer.action)) drawn++;
+      return answer;
+    };
+    const result = await playGame({ names: ['A', 'B', 'C', 'D'].slice(0, n), agents: Array(n).fill({ decide }), seed, startGold, first: seed % n, onEvent: (e, view) => { last = view; } });
+    assert.equal(isPeace(result, startGold), only, `${n}人 ${startGold}枚 種${seed}`);
+    assert.equal(armsDrawn(last), drawn);
+    count[only]++;
+  }
+  assert.ok(count.true > 100 && count.false > 100);
 });

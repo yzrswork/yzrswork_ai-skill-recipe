@@ -194,6 +194,12 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 .result .foot{flex:none;display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px 14px;border-top:2.5px solid var(--ink)}
 .result .foot .btn{flex:1 1 0;padding:8px 4px;white-space:nowrap;font-size:min(16px,4.2vw)}.result .foot .btn.main{flex:1 0 100%}
 .hands{display:flex;gap:8px}.hands .btn{font-size:18px;padding:12px 0}
+.peace{text-align:center}.panel:has(>.peace){background:linear-gradient(#cfe6e2,#fbf3dc)}
+.result .peace{gap:18px;padding-block:26px}
+.peace h2{font-size:34px}.peace .praise{font-size:21px;font-weight:900}.peace .world{font-size:min(25px,6.4vw);font-weight:900}
+.peace ul{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.peace li{flex:0 1 44%;min-width:0;font-weight:900;overflow-wrap:anywhere}
+.peace img{display:block;width:100%;margin-bottom:4px;border:2.5px solid var(--ink);border-radius:12px;background:#a9cbcc}
 .rank{list-style:none;display:grid;gap:8px;text-align:left;--cw:52px}
 .rank li{border:2px solid var(--ink);border-radius:12px;padding:8px 10px;background:var(--paper2)}
 .rank li.win{background:var(--paper);border-width:4px}
@@ -211,7 +217,7 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 .dots{display:flex;justify-content:center;gap:8px;padding:12px}
 .dots i{width:9px;height:9px;border-radius:9px;border:2px solid var(--ink)}.dots i.on{width:22px;background:var(--ink)}
 #guide .pair{padding:0 14px 16px}
-@media (orientation:landscape) and (max-height:470px){.overlay.result{padding-block:8px}.result .body{gap:8px;padding:10px 16px}.result .foot{padding:8px 16px}.result .foot .btn.main{flex:1 1 0}}
+@media (orientation:landscape) and (max-height:470px){.overlay.result{padding-block:8px}.result .body{gap:8px;padding:10px 16px}.result .peace{gap:6px;padding-block:8px}.peace h2{font-size:24px}.peace .praise,.peace .world{font-size:18px}.peace li{flex-basis:21%;font-size:13px}.result .foot{padding:8px 16px}.result .foot .btn.main{flex:1 1 0}}
 /* 横向き: 絵の右に文を置く */
 @media (orientation:landscape) and (max-height:560px){#guide{width:min(94vw,640px)}
   .slides section{display:grid;grid-template-columns:52% 1fr;grid-template-rows:auto 1fr}.slides img{grid-row:1/3;border-bottom:0;border-right:2.5px solid var(--ink);height:100%;min-height:180px;object-fit:cover}
