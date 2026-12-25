@@ -42,16 +42,17 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 #net h2{font-size:22px;line-height:1.2;font-weight:900;text-align:center}
 .field{font-weight:700;line-height:1.35}.field small{display:inline;margin-left:8px}.field input{margin-top:4px}
 #netCode{text-transform:uppercase;letter-spacing:.12em}
+.link{position:absolute;right:-6px;top:-14px;min-height:44px;padding:0 6px;font-size:13px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .noteLine{font-size:14px;font-weight:700;line-height:1.4;text-align:center}.noteLine:empty{display:none}
 #lobby{gap:10px;align-items:center}
 #lobbyMain{flex:0 1 auto;min-height:0;overflow-y:auto;width:100%;max-width:400px;margin:auto 0;display:grid;gap:10px}
-.codeLine{text-align:center;line-height:1.2}
+.codeLine{position:relative;text-align:center;line-height:1.2}
 #lobbyCode{font-size:min(34px,9.5vw);font-weight:900;letter-spacing:.12em;-webkit-user-select:text;user-select:text}
+#lobbyLeft{text-align:center}
 #lobbySeats{list-style:none;display:grid;gap:6px}
 #lobbySeats li{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:36px;padding:2px 12px;border:2px solid var(--ink);border-radius:10px;background:var(--paper)}
 #lobbySeats .nm{min-width:0;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#lobbySeats small{flex:none}
 #lobbySeats .vacant{border-style:dashed;background:none}#lobbySeats .vacant .nm{color:var(--muted)}
-#lobbyLeft{text-align:center}
 #lobby .foot{flex:none;width:100%;max-width:400px;display:grid;gap:6px}
 #lobby .foot .noteLine{padding:4px 8px;border-radius:9px;background:rgba(251,246,232,.92)}
 #lobbyLeave{flex:0 0 72px}
@@ -128,6 +129,9 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 #bar{position:sticky;bottom:0;z-index:6;min-height:98px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px}
 #prompt{font-weight:700;font-size:14px;line-height:1.4;text-align:center;background:rgba(251,246,232,.92);border-radius:9px;padding:4px 8px}
 #prompt:empty{visibility:hidden}
+/* ヒントは、いつもの案内の代わりに出す。ボタンがないときは、その場所も使う */
+#tip{font-weight:700;font-size:14px;line-height:1.45;padding:7px 12px;border:2.5px solid var(--ink);border-radius:12px;background:#f7dd8f}
+#tip:not([hidden])+#prompt,#tip:not([hidden])~#acts:empty{display:none}
 #acts{display:flex;gap:8px;min-height:51px}
 .fly{position:fixed;z-index:30;transition:transform .42s cubic-bezier(.3,.7,.3,1),opacity .42s;pointer-events:none}
 
@@ -141,6 +145,22 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 .rank li.win{background:var(--paper);border-width:4px}
 .rank .top{display:flex;justify-content:space-between;font-weight:900;font-variant-numeric:tabular-nums}
 .rank .row{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+#guide{margin:auto;width:min(94vw,440px);max-height:calc(100% - 16px);border:2.5px solid var(--ink);border-radius:18px;background:var(--paper);color:var(--ink);padding:0;overflow:hidden}
+#guide[open]{display:flex;flex-direction:column}
+#guide::backdrop{background:rgba(34,48,47,.6)}
+.slides{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:contain;scrollbar-width:none;outline-offset:-5px}
+.slides::-webkit-scrollbar{display:none}
+.slides section{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always}
+.slides img{display:block;width:100%;height:auto;background:#cfe3e0;border-bottom:2.5px solid var(--ink)}
+.slides h2{padding:14px 18px 4px;font-size:min(21px,5.6vw);line-height:1.3;font-weight:900}
+.slides p{padding:0 18px;font-size:15px;line-height:1.6}
+.dots{display:flex;justify-content:center;gap:8px;padding:12px}
+.dots i{width:9px;height:9px;border-radius:9px;border:2px solid var(--ink)}.dots i.on{width:22px;background:var(--ink)}
+#guide .pair{padding:0 14px 16px}
+/* 横向き: 絵の右に文を置く */
+@media (orientation:landscape) and (max-height:560px){#guide{width:min(94vw,640px)}
+  .slides section{display:grid;grid-template-columns:52% 1fr;grid-template-rows:auto 1fr}.slides img{grid-row:1/3;border-bottom:0;border-right:2.5px solid var(--ink);height:100%;min-height:180px;object-fit:cover}
+  .slides h2{font-size:19px}.dots{padding:9px;border-top:2.5px solid var(--ink)}#guide .pair{padding-bottom:12px}}
 #rules{margin:auto;width:min(94vw,560px);max-height:calc(100% - 24px);border:2.5px solid var(--ink);border-radius:18px;background:var(--paper);color:var(--ink);padding:16px}
 #rules[open]{display:flex;flex-direction:column;gap:12px}
 #rules::backdrop{background:rgba(34,48,47,.6)}
@@ -166,7 +186,7 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
   #stage{inset:-76px 0 -30px;--cw:56px;gap:4px;padding:4px 10px}#stage h2{font-size:15px}#stage p{font-size:13px}
   #stage .row.many{--cw:42px}
   #hand{padding-top:12px;min-height:88px}#mineHead{height:42px;font-size:13px}#streak{font-size:14px}
-  #bar{min-height:78px;gap:4px}#prompt{font-size:13px;line-height:1.3;padding:2px 8px}#acts{min-height:47px}#acts .btn{min-height:44px;padding:4px 10px}
+  #bar{min-height:78px;gap:4px}#prompt{font-size:13px;line-height:1.3;padding:2px 8px}#tip{font-size:13px;line-height:1.35;padding:4px 10px}#acts{min-height:47px}#acts .btn{min-height:44px;padding:4px 10px}
 }
 @container app (max-height:470px){#title{gap:2px}#setup{gap:6px;padding:6px 12px}#title .btn{min-height:42px;padding:4px}#title .seg button{min-height:40px}#title .check{min-height:42px}#log{display:none}.rival{height:58px}#mineHead{height:34px}#stage{inset:-62px 0 0}}
 @container app (min-width:500px) and (min-height:800px){.screen{--cw:88px}}

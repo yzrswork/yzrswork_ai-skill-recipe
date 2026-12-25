@@ -8,6 +8,7 @@
 | `cpu.js` | CPU の判断。自分の手札と、公開情報（手札の合計枚数、町の様子、山札の残り）だけを見る |
 | `town.js` | 町の絵（コードで描いた SVG） |
 | `art.js` | カードの絵（コードで描いた SVG。外部素材なし） |
+| `img/` | あそびかたの絵と、リンクを送ったときの絵（`ogp.jpg`）。元の3Dは `../arasoi-art/` |
 | `main.js` `style.css` `index.html` | 画面。盤面の描画と演出、ローカル対戦の進行 |
 | `online.js` | ネット対戦の画面（入口、ロビー）と進行。盤面は `main.js` のものを使う |
 | `net.js` | 部屋サーバーとの通信、つなぎ直し、復帰トークンの保存。画面に触らない |
@@ -17,6 +18,9 @@
 - テスト: `node --test tests/arasoi.test.mjs`
 - 通信のテスト: `npm ci --prefix arasoi-server` の後に `node --test arasoi/net.test.mjs`。`wrangler dev` を起動し、人間2接続とCPUで最後まで対局する
 - ネット対戦を手元で動かす: `npm --prefix arasoi-server run dev` も起動し、`http://localhost:8000/arasoi/?server=http://localhost:8787` を開く。`?server=` は localhost でだけ効く
+- 初めての人（この端末に設定も連勝もない人）には、最初の「はじめる」であそびかたを1回だけ見せ、対局中は場面ごとに1回ずつヒントを出す。どこまで出したかは localStorage の `arasoi-settings`（`guided`、`tips`）に置く
+- ネット対戦を除き、人間が全員脱落したら「結果まで早送り」で残りを飛ばせる。飛ばしても結果は変わらない
+- 自分の番と、守備や募集の返事を求められたときに音を鳴らす（1台を複数人で回すときは鳴らさない）
 - `?seed=5` を付けると同じ配札になる
 
 ## ネット対戦

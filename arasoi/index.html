@@ -6,6 +6,16 @@
 <meta name="theme-color" content="#bcd6d3">
 <meta name="description" content="攻撃と守備とお金のカード50枚。最後に一番お金を持っていた人が勝ち。2〜4人で遊べるカードゲーム。">
 <title>争いのない世界（仮）</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="争いのない世界（仮）">
+<meta property="og:description" content="50枚のカードゲーム。2〜4人で、CPUとも友達ともネットで遊べる。最後に一番お金を持っていた人が勝ち。">
+<meta property="og:url" content="https://yzrswork.github.io/yzrswork_ai-skill-recipe/arasoi/">
+<meta property="og:image" content="https://yzrswork.github.io/yzrswork_ai-skill-recipe/arasoi/img/ogp.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ビルが並ぶ町と、攻撃・守備・お金のカード">
+<meta property="og:locale" content="ja_JP">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="apple-touch-icon" href="../icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -29,7 +39,7 @@
       <fieldset><legend>はじめの人</legend><div class="seg" id="optFirst"></div></fieldset>
       <label class="check"><input type="checkbox" id="optAppeal"><span>連続で攻撃されたら募集できる<small>3人以上のとき（案その1）</small></span></label>
       <button class="btn main" type="submit" id="go"></button>
-      <div class="pair"><button class="btn" type="button" id="netOpen">ネット対戦</button><button class="btn" type="button" data-rules>ルールとカード</button></div>
+      <div class="pair"><button class="btn" type="button" id="netOpen">ネット対戦</button><button class="btn" type="button" data-guide>あそびかた</button><button class="btn" type="button" data-rules>ルール</button></div>
     </form>
   </section>
 
@@ -48,7 +58,7 @@
 
   <section id="lobby" class="screen" hidden>
     <div class="panel" id="lobbyMain">
-      <p class="codeLine"><small>部屋コード</small><b id="lobbyCode"></b></p>
+      <p class="codeLine"><small>部屋コード</small><b id="lobbyCode"></b><button class="link" type="button" data-guide>あそびかた</button></p>
       <div class="pair"><button class="btn" type="button" id="lobbyCopy">コードをコピー</button><button class="btn" type="button" id="lobbyInvite">招待リンク</button></div>
       <ol id="lobbySeats" aria-label="参加者"></ol>
       <fieldset><legend>総人数</legend><div class="seg" id="lobbyTotal"></div></fieldset>
@@ -64,11 +74,21 @@
     <div id="mid"><div id="decks"></div><div id="stage" hidden></div></div>
     <p id="log" aria-live="polite"></p>
     <div id="mine"><div id="mineHead"></div><div id="hand"></div></div>
-    <div id="bar"><p id="prompt"></p><div id="acts"></div></div>
+    <div id="bar"><p id="tip" role="status" hidden></p><p id="prompt"></p><div id="acts"></div></div>
   </section>
 </main>
 <div id="cover" class="overlay" hidden></div>
 <p id="netBar" role="status" hidden>通信が切れました。つなぎ直しています…</p>
+<dialog id="guide" aria-label="あそびかた">
+  <div class="slides" tabindex="0">
+    <section><img src="img/goal.webp" width="1000" height="560" alt="ビルが建った豊かな町、平和な町、壊れた町"><h2>一番お金を集めた国の勝ち</h2><p>お金の山札がなくなったら終了。途中でお金カードが0枚になった国は、脱落する。</p></section>
+    <section><img src="img/turn.webp" width="1000" height="560" alt="攻撃、守備、お金の3つの山札"><h2>自分の番は、1つだけ</h2><p>山札を1枚引くか、攻撃カードを1枚使う。守備を引くときだけ、お金カードを1枚払う。</p></section>
+    <section><img src="img/fight.webp" width="1000" height="560" alt="攻撃3が守備1に当たり、お金カードが2枚、攻撃した人へ動く"><h2>差の数だけ、お金が動く</h2><p>攻撃3に守備1なら、守った人が2枚渡す。守備のほうが大きいと、逆に攻撃した人が渡す。</p></section>
+    <section><img src="img/town.webp" width="1000" height="560" alt="壊れた町、ミサイルと兵隊がいる町、戦闘機が飛ぶ豊かな町"><h2>町を見て、ねらう国を決める</h2><p>ビルはお金持ち。ミサイルと戦闘機は守備、兵隊は攻撃カードを持っている合図。</p></section>
+  </div>
+  <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <div class="pair"><button class="btn" type="button" id="guidePrev"></button><button class="btn main" type="button" id="guideNext"></button></div>
+</dialog>
 <dialog id="rules"><div class="rulesBody"></div><button class="btn main" id="rulesClose">とじる</button></dialog>
 <script type="module" src="main.js"></script>
 </body>
