@@ -119,8 +119,8 @@ const townFor = seat => towns[seat] ??= makeTown(REDUCED);
 function resetBoard() { towns = []; $('rivals').dataset.key = ''; fx.clear(); }
 // 枠は対局の初めに1回だけ作り、あとは中身だけを変える（作り直すと、町の動きが途切れる）
 function buildBoard(S, me) {
-  put($('rivals'), S.players.filter(p => p !== me).map(p => `<button class="rival" data-seat="${p.seat}">
-    <span class="tag"><span class="nm">${tag(p.seat)}</span><span class="total"></span></span><span class="note" data-note="${p.seat}"></span></button>`).join(''));
+  put($('rivals'), S.players.filter(p => p !== me).map(p => `<div class="rival" data-seat="${p.seat}">
+    <span class="tag"><span class="nm">${tag(p.seat)}</span><span class="total"></span></span><span class="note" data-note="${p.seat}"></span></div>`).join(''));
   for (const el of $('rivals').children) el.append(townFor(el.dataset.seat).el);
   put($('mineHead'), `<span class="nm">${tag(me.seat)}</span><span class="note" data-note="${me.seat}"></span><span class="worth"></span>`);
   $('mineHead').prepend(townFor(me.seat).el);
@@ -133,15 +133,14 @@ function render() {
   if ($('rivals').dataset.key !== key) { buildBoard(S, me); $('rivals').dataset.key = key; }
   for (const p of S.players) townFor(p.seat).update(p.alive ? p.town : null);
   for (const el of $('rivals').children) {
-    const p = S.players[el.dataset.seat], on = !!ui.targets && p.alive;
-    el.className = `rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}${on ? ' target' : ''}`;
-    el.disabled = !on;
+    const p = S.players[el.dataset.seat];
+    el.className = `rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}`;
     el.style.background = p.alive ? SKY[p.town.money] : SKY_GONE;
     el.querySelector('.total').innerHTML = p.alive ? `<b>${p.cards}</b>枚` : '脱落';
   }
   $('decks').innerHTML = KINDS.map(k => {
     const n = S.decks[k], on = ui.can?.[k];
-    return `<button class="deck${on ? ' on' : ''}${n ? '' : ' empty'}" data-deck="${k}" ${on ? '' : 'disabled'} aria-label="${KIND_NAME[k]}の山札 残り${n}枚">
+    return `<button class="deck${on ? ' on' : ''}${n ? '' : ' empty'}${ui.lit === k && on ? ' lit' : ''}" data-deck="${k}" ${on ? '' : 'disabled'} aria-label="${KIND_NAME[k]}の山札 残り${n}枚">
       ${backHtml(k)}<span class="n">${KIND_NAME[k]} ${n}</span></button>`;
   }).join('');
   $('mineHead').className = live(me) ? 'now' : '';
@@ -324,8 +323,8 @@ function tip(key) {
 const showTip = text => { $('tip').textContent = text; $('tip').hidden = !text; };
 
 /* ---------- 人の操作 ---------- */
-// 手札から選ぶ。cancel を渡したときだけ null で戻れる
-function choose({ prompt, cards, min, max = min, label, cancel }) {
+// 手札から選ぶ
+function choose({ prompt, cards, min, max = min, label }) {
   return new Promise(resolve => {
     let selected = [];
     const done = v => { ui = {}; $('prompt').textContent = ''; $('acts').innerHTML = ''; $('hand').onclick = null; render(); resolve(v); };
@@ -333,9 +332,8 @@ function choose({ prompt, cards, min, max = min, label, cancel }) {
       ui = { pickable: cards.map(c => c.id), selected };
       render();
       $('prompt').textContent = prompt;
-      $('acts').innerHTML = `${cancel ? `<button class="btn" data-no>${cancel}</button>` : ''}<button class="btn main" data-ok ${selected.length < min ? 'disabled' : ''}>${label(cards.filter(c => selected.includes(c.id)))}</button>`;
+      $('acts').innerHTML = `<button class="btn main" data-ok ${selected.length < min ? 'disabled' : ''}>${label(cards.filter(c => selected.includes(c.id)))}</button>`;
       $('acts').querySelector('[data-ok]').onclick = () => done(selected);
-      if (cancel) $('acts').querySelector('[data-no]').onclick = () => done(null);
     };
     $('hand').onclick = ev => {
       const id = Number(ev.target.closest('[data-card]:not(:disabled)')?.dataset.card ?? NaN);
@@ -355,27 +353,92 @@ function chooseMove(view, can) {
     const gold = view.hand.filter(c => isKind(c, 'gold')).length;
     const hint = (attacks.length && tip('strike')) || tip('gold') || (can.defense && gold > 2 && tip('defense')) || (can.attack && tip('attack')) || '';
     let card = null, aim = null;
-    const done = v => { ui = {}; $('hand').onclick = $('decks').onclick = $('rivals').onclick = null; $('prompt').textContent = ''; $('acts').innerHTML = ''; render(); resolve(v); };
+    const done = v => { ui = {}; closeSheet(); $('hand').onclick = $('decks').onclick = null; $('prompt').textContent = ''; $('acts').innerHTML = ''; render(); resolve(v); };
     const draw = () => {
-      ui = { can: card === null ? can : null, pickable: attacks.map(c => c.id), selected: [card], targets: card !== null };
+      // ねらう相手を選ぶ間も、守備の山札だけは明るく残し、そのまま切り替えられる
+      ui = card === null ? { can, pickable: attacks.map(c => c.id) } : { can: { defense: can.defense }, selected: [card.id], lit: 'defense' };
       render();
-      if (card !== null) aim ??= tip('target');
-      showTip(card !== null ? aim : hint);
-      $('prompt').textContent = card !== null ? '攻撃する相手をえらぶ'
-        : `山札を1枚引く${attacks.length ? '、または攻撃カードをえらぶ' : ''}${can.defense ? '' : '（守備を引くにはお金2枚以上）'}`;
-      $('acts').innerHTML = card !== null ? '<button class="btn">えらび直す</button>' : '';
-      if (card !== null) $('acts').firstChild.onclick = () => { card = null; draw(); };
+      showTip(hint);
+      $('prompt').textContent = `山札を1枚引く${attacks.length ? '、または攻撃カードをえらぶ' : ''}${can.defense ? '' : '（守備を引くにはお金2枚以上）'}`;
     };
+    const back = () => { card = null; closeSheet(); draw(); };
     $('hand').onclick = ev => {
-      const el = ev.target.closest('[data-card]:not(:disabled)');
-      if (!el) return;
-      const id = Number(el.dataset.card);
-      card = card === id ? null : id;
+      const id = Number(ev.target.closest('[data-card]:not(:disabled)')?.dataset.card ?? NaN);
+      if (Number.isNaN(id)) return;
+      card = attacks.find(c => c.id === id);
+      aim ??= tip('target');
       draw();
+      openTargets(view, card, aim, { back, pick: target => done({ action: 'strike', card: card.id, target }) });
     };
-    $('decks').onclick = ev => { const el = ev.target.closest('.deck:not(:disabled)'); if (el) done({ action: el.dataset.deck }); };
-    $('rivals').onclick = ev => { const el = ev.target.closest('.rival:not(:disabled)'); if (el) done({ action: 'strike', card, target: Number(el.dataset.seat) }); };
+    $('decks').onclick = ev => {
+      const el = ev.target.closest('.deck:not(:disabled)');
+      if (el && sheetReady()) done({ action: el.dataset.deck });
+    };
     draw();
+  });
+}
+
+/* 選ぶものを指の近くに並べる、下から出る板。「もどる」か、外側の暗いところで戻る */
+let sheetAt = 0;
+// 開いた直後の押しっぱなしや2度押しで、選んだり戻ったりしない
+const sheetReady = () => $('sheet').hidden || performance.now() - sheetAt > 350;
+function openSheet(label, html, { back, click }) {
+  put($('sheet'), html);
+  $('sheet').setAttribute('aria-label', label);
+  $('shade').hidden = $('sheet').hidden = false;
+  $('sheet').scrollTop = 0;
+  sheetAt = performance.now();
+  $('shade').onclick = () => { if (sheetReady()) back(); };
+  $('sheet').onclick = ev => {
+    const el = ev.target.closest('button:not(:disabled)');
+    if (!el || !sheetReady()) return;
+    if (el.matches('[data-back]')) back(); else click(el);
+  };
+  $('sheet').onkeydown = ev => { if (ev.key === 'Escape') back(); };
+  $('sheet').focus({ preventScroll: true });
+  game.onRender?.(); // ネット対戦の残り時間を、すぐ入れる
+}
+function closeSheet() {
+  $('shade').hidden = $('sheet').hidden = true;
+  $('sheet').innerHTML = '';
+}
+const sheetHead = (view, title, sub, card = '') => `<div class="head">${card}<p>${title}<small>${sub}</small></p><span class="note" data-note="${view.seat}"></span></div>`;
+
+function openTargets(view, card, aim, { back, pick }) {
+  const rivals = view.players.filter(p => p.seat !== view.seat && p.alive);
+  openSheet('攻撃する相手をえらぶ', `${sheetHead(view, 'この攻撃で、だれをねらう？', '相手を押すと攻撃する', cardHtml(card.type))}
+    ${aim ? `<p class="tip">${aim}</p>` : ''}
+    <div class="targets">${rivals.map(p => `<button class="rival" data-seat="${p.seat}" style="background:${SKY[p.town.money]}">
+      <span class="tag"><span class="nm">${tag(p.seat)}</span><span class="total"><b>${p.cards}</b>枚</span></span></button>`).join('')}</div>
+    <button class="btn" data-back>もどる</button>`, { back, click: el => pick(Number(el.dataset.seat)) });
+  rivals.forEach((p, i) => {
+    const town = makeTown(true);
+    town.update(p.town);
+    $('sheet').querySelectorAll('.rival')[i].append(town.el);
+  });
+}
+
+// 守備を引くときに払うお金。同じ種類は1つにまとめる。戻ったら null
+function choosePay(view) {
+  return new Promise(resolve => {
+    const types = new Map();
+    for (const c of sortHand(view.hand.filter(c => isKind(c, 'gold')))) types.set(c.type, [...(types.get(c.type) || []), c]);
+    const done = v => { closeSheet(); resolve(v); };
+    let picked = null;
+    openSheet('払うお金カードをえらぶ', `${sheetHead(view, '払うお金カードを1枚えらぶ', '金額に関係なく、守備を1枚引ける')}
+      <div class="pays">${[...types].map(([type, cards]) => `<button class="card gold" data-type="${type}" aria-pressed="false" aria-label="${CARDS[type].name} ${cards.length}枚">${face(type)}</button>${cards.length > 1 ? `<b class="count">×${cards.length}</b>` : ''}`).map(html => `<div>${html}</div>`).join('')}</div>
+      <div class="pair"><button class="btn" data-back>もどる</button><button class="btn main" data-ok disabled>払って守備を引く</button></div>`, {
+      back: () => done(null),
+      click: el => {
+        if (el.matches('[data-ok]')) return done(types.get(picked)[0].id);
+        picked = el.dataset.type;
+        for (const b of $('sheet').querySelectorAll('.card')) {
+          b.classList.toggle('sel', b === el);
+          b.setAttribute('aria-pressed', b === el);
+        }
+        $('sheet').querySelector('[data-ok]').disabled = false;
+      },
+    });
   });
 }
 
@@ -399,14 +462,13 @@ const human = {
   },
 };
 async function askHuman(view, req) {
-  const gold = view.hand.filter(c => isKind(c, 'gold'));
   if (req.type === 'turn') {
     for (;;) {
       const move = await chooseMove(view, req.can);
       showTip('');
       if (move.action !== 'defense') return move;
-      const pay = await choose({ prompt: '払うお金カードを1枚えらぶ（金額は関係なし）', cards: gold, min: 1, label: () => '払って守備を引く', cancel: 'やめる' });
-      if (pay) return { action: 'defense', pay: pay[0] };
+      const pay = await choosePay(view);
+      if (pay !== null) return { action: 'defense', pay };
     }
   }
   if (req.type === 'defend') {
@@ -505,7 +567,7 @@ function showResult({ winners, reason, table }, streak, choices, next) {
   tap($('cover'), '[data-v]').then(next);
 }
 
-function stopGame() { gameId++; ui = {}; document.querySelectorAll('.fly').forEach(el => el.remove()); uncover(); unstage(); resetBoard(); }
+function stopGame() { gameId++; ui = {}; document.querySelectorAll('.fly').forEach(el => el.remove()); uncover(); unstage(); closeSheet(); resetBoard(); }
 function toTitle() { stopGame(); showScreen('title'); drawSetup(); }
 
 /* ---------- ネット対戦に貸す盤面。進行はサーバーが決め、ここは描くことと聞くことだけをする ---------- */
@@ -525,7 +587,8 @@ const table = {
   ask: (view, request) => guard(gameId)(human.decide(view, request)),
   cancel() {
     ui = {};
-    $('hand').onclick = $('decks').onclick = $('rivals').onclick = null;
+    closeSheet();
+    $('hand').onclick = $('decks').onclick = null;
     $('acts').innerHTML = ''; $('prompt').textContent = ''; showTip('');
     render();
   },
