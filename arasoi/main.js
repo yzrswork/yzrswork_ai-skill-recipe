@@ -371,10 +371,10 @@ async function start() {
     else { setStreak(total, 0); streak = now ? `${total}人戦の連勝は${now}でストップ` : ''; }
     if (streak) streak += `<small>最高 ${streakOf(total).best}連勝</small>`;
   }
-  showResult(result, streak, 'もう一度', v => v === 'again' ? start() : toTitle());
+  showResult(result, streak, [['again', 'もう一度'], ['title', 'タイトルへ']], v => v === 'again' ? start() : toTitle());
 }
 
-function showResult({ winners, reason, table }, streak, again, next) {
+function showResult({ winners, reason, table }, streak, choices, next) {
   const names = winners.map(tag);
   if (winners.length) SFX.win();
   const head = !names.length ? '全員脱落。勝者なし' : names.length > 1 ? `${names.join('と')}が同点で勝ち` : `${names[0]}の勝ち！`;
@@ -382,7 +382,7 @@ function showResult({ winners, reason, table }, streak, again, next) {
   cover(`<h2>${head}</h2>${streak ? `<p class="streak">${streak}</p>` : ''}<p>${reason === 'empty' ? 'お金の山札がなくなって終了' : '最後まで残って終了'}</p>
     <ol class="rank">${order.map(p => `<li class="${winners.includes(p.seat) ? 'win' : ''}"><div class="top"><span>${tag(p.seat)}</span><span>${p.alive ? formatMoney(p.worth) : '脱落'}</span></div>
       ${p.gold.length ? `<div class="row">${sortHand(p.gold).map(c => cardHtml(c.type)).join('')}</div>` : ''}</li>`).join('')}</ol>
-    <button class="btn main" data-v="again">${again}</button><button class="btn" data-v="title">タイトルへ</button>`);
+    ${choices.map(([v, label], i) => `<button class="btn${i ? '' : ' main'}" data-v="${v}">${label}</button>`).join('')}`, table.map(p => p.name));
   $('cover').scrollTop = 0;
   tap($('cover'), '[data-v]').then(next);
 }
@@ -410,7 +410,7 @@ const table = {
   },
   prompt(text) { $('prompt').textContent = text; },
   clearStage: unstage,
-  result: (result, again, next) => showResult(result, '', again, next),
+  result: (result, choices, next) => showResult(result, '', choices, next),
 };
 
 /* ---------- タイトルとルール ---------- */
@@ -449,7 +449,7 @@ document.querySelector('.rulesBody').innerHTML = `
     [{ money: 1, defense: 1, soldiers: 0 }, '守備 2〜3枚'], [{ money: 1, defense: 2, soldiers: 0 }, '守備 4枚以上'], [{ money: 1, defense: 0, soldiers: 3 }, '攻撃 1枚ごとに兵隊1人'],
   ].map(([t, label]) => `<div><span style="background:${SKY[t.money]}">${townSvg(t)}</span><b>${label}</b>${townText(t)}</div>`).join('')}</div>
   <h3>連勝</h3><ul><li>人間1人のとき、CPUに続けて勝った数を人数ごとに数える</li><li>負けるか、途中でやめると0に戻る。同点は数が変わらない</li><li>ネット対戦は数えない</li></ul>
-  <h3>ネット対戦</h3><ul><li>部屋を作り、コードか招待リンクを送って集まる。空いた席にはCPUが入る</li><li>自分の番は90秒、守備と募集の返事は60秒まで。過ぎると、その判断だけCPUが打つ</li><li>通信が切れても、同じ端末なら続きに戻れる。いない間はCPUが打つ</li></ul>
+  <h3>ネット対戦</h3><ul><li>部屋を作り、コードか招待リンクを送って集まる。空いた席にはCPUが入る</li><li>自分の番は90秒、守備と募集の返事は60秒まで。過ぎると、その判断だけCPUが打つ</li><li>通信が切れても、同じ端末なら続きに戻れる。いない間はCPUが打つ</li><li>終わったら、同じメンバーでもう一回遊べる。戻っていない人の分はCPUが打ち、途中からでも戻れる</li></ul>
   <h3>攻撃と守備</h3><ul><li>守備カードは何枚でも使える</li><li>攻撃が上回った数だけ、守った人がお金カードを渡す</li><li>守備が上回った数だけ、攻撃した人がお金カードを渡す</li>
   <li>どのお金カードが渡るかは、どちらの場合もランダム</li><li>使ったカードは破棄。山札には戻らない</li></ul>
   <h3>募集（案その1）</h3><ul><li>自分の番が来る前に2回以上攻撃されたら、2回目から募集できる</li><li>攻撃した人以外の全員から、カードを1枚ずつもらう。どれを渡すかは渡す人が選ぶ</li><li>最後のお金1枚は渡さなくてよい</li></ul>

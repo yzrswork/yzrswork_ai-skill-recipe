@@ -322,6 +322,7 @@ function redact(msg, seen) {
     for (const k of PUBLIC_CARDS[e.type] ?? []) delete e[k];
     if (e.type === 'end') for (const p of e.result.table) delete p.gold;
   };
+  if (rest.last) { assert.equal(rest.last.type, 'end'); strip(rest.last, null); } // 前の対局の、全員に公開した結果
   for (const e of rest.events ?? []) strip(e, me);
   for (const e of rest.log ?? []) strip(e, null); // ログには本人の分も公開情報しか入らない
   return rest;
@@ -366,6 +367,141 @@ test('受信メッセージ全量に、他人の手札の種類・ID・乱数・
   }
   assert.deepEqual(wanted.filter(w => !seen.has(w)), [], '調べたい場面がすべて出た');
   assert.ok(checked > 500);
+});
+
+// 結果を見て接続を閉じた人が、「もう一回」を押して入り直す（画面と同じ動き）
+async function again(server, code, player) {
+  const c = await connect(server.url, code, player.token);
+  c.send({ type: 'again' });
+  await c.until(m => m.room.phase !== 'over' && m.room.seats[m.you].back);
+  return c;
+}
+async function playOut(clients) {
+  for (const c of clients) c.auto();
+  await Promise.all(clients.map(c => c.until(over)));
+  await Promise.all(clients.map(c => c.drop()));
+}
+
+test('再戦: 同じ部屋で3局続けて遊べる。CPU の席は増えず、判断の番号は続き、他人の手札も混ざらない', async () => {
+  const { code, players, clients } = await main.room(['アリス', 'ボブ'], { total: 3, appeal: true });
+  await playOut(clients);
+  const seeds = new Set([JSON.stringify((await main.stored(code)).game.rng.key ?? (await main.stored(code)).game.rng)]);
+  let lastDecision = (await main.stored(code)).game.decisionId;
+  for (let round = 2; round <= 3; round++) {
+    // 2局目は座席1が、3局目は座席0が先に戻る。先に戻ったほうがホスト代わりになり、座席0が戻れば座席0に移る
+    const order = round === 2 ? [1, 0] : [0, 1];
+    const back = [];
+    back[order[0]] = await again(main, code, players[order[0]]);
+    const first = back[order[0]].state;
+    assert.equal(first.room.phase, 'lobby');
+    assert.equal(first.view, null);
+    assert.equal(first.last, null, '自分で戻った人には結果を送らない');
+    assert.equal(first.room.host, order[0]);
+    assert.deepEqual(first.room.seats.map(s => [s.name, s.cpu, s.back]), [['アリス', false, order[0] === 0], ['ボブ', false, order[0] === 1]]);
+    back[order[1]] = await again(main, code, players[order[1]]);
+    await back[1].until(m => m.room.host === 0);
+    assert.equal(await back[1].error({ type: 'start' }), 'host_only');
+    back[0].send({ type: 'start' });
+    await Promise.all(back.map(c => c.until(m => m.view)));
+    assert.deepEqual(back[0].state.room.seats.map(s => s.cpu), [false, false, true]);
+    await playOut(back);
+    for (const c of back) {
+      const ids = c.messages.map(m => m.pending?.decisionId).filter(Boolean);
+      assert.ok(ids.every(id => id > lastDecision), '前の対局と同じ番号が出ない');
+      for (const msg of c.messages) assert.doesNotMatch(JSON.stringify(redact(msg, new Set())), CARD_NAMES);
+    }
+    const { game } = await main.stored(code);
+    lastDecision = game.decisionId;
+    seeds.add(JSON.stringify(game.rng.key ?? game.rng));
+  }
+  assert.equal(seeds.size, 3, '種は毎回作り直す');
+});
+
+test('再戦: ホストが戻らなくても始められる。その番はすぐ CPU が打ち、途中から本人が戻れる', async () => {
+  const { code, players, clients } = await main.room(['アリス', 'ボブ'], { total: 2, appeal: true });
+  await playOut(clients);
+  for (let i = 0; ; i++) { // 運ですぐ終わったら、もう一度再戦する
+    assert.ok(i < 20);
+    const b = await again(main, code, players[1]);
+    assert.equal(b.state.room.host, 1);
+    b.send({ type: 'start' });
+    await b.until(m => m.view);
+    const from = Date.now();
+    if (b.state.pending) b.act(b.answer());
+    await b.until(m => m.waiting?.seat === 0 || over(m));
+    assert.ok(over(b.state) || b.state.waiting.by === 'cpu', '90秒は待たない');
+    const a = await connect(main.url, code, players[0].token);
+    if (!over(a.state)) {
+      b.auto();
+      const mine = await a.until(m => m.pending || over(m));
+      if (!over(mine)) {
+        assert.ok(Date.now() - from < 10_000);
+        await playOut([a, b]);
+        return;
+      }
+    }
+    await b.until(over);
+    await Promise.all([a.drop(), b.drop()]);
+  }
+});
+
+test('再戦: いない間に終わってほかの人が先に戻っていても、結果を見てから戻れる', async () => {
+  const { code, players, clients: [a, b] } = await main.room(['アリス', 'ボブ'], { total: 2, appeal: true });
+  a.auto(); b.auto();
+  await Promise.all([a, b].map(c => c.until(over)));
+  const end = b.state.events.at(-1);
+  await Promise.all([a.drop(), b.drop()]);
+  const host = await again(main, code, players[0]);
+  const late = await connect(main.url, code, players[1].token);
+  assert.deepEqual(late.state.last, end);
+  assert.equal(late.state.room.seats[1].back, false);
+  assert.equal(host.state.last, null);
+  late.send({ type: 'again' });
+  await host.until(m => m.room.seats[1].back);
+  assert.equal((await late.until(m => m.room.seats[1].back)).last, null);
+  // ロビーから出ると、残った人が仕切る。出た人はまた戻れる
+  host.send({ type: 'leave' });
+  await late.until(m => m.room.host === 1 && !m.room.seats[0].back);
+  assert.equal(host.state.last, null);
+  host.send({ type: 'again' });
+  await late.until(m => m.room.host === 0);
+  await Promise.all([host.drop(), late.drop()]);
+});
+
+test('再戦: 前の対局の古い操作は通らない。対局中の「もう一回」と「出る」は状態を変えない', async () => {
+  const { code, players, clients: [a] } = await main.room(['アリス'], { total: 2, appeal: true });
+  const old = [];
+  a.onState = () => { if (a.state.pending && !old.some(m => m.decisionId === a.state.pending.decisionId)) old.push(a.act(a.answer())); };
+  a.onState();
+  await a.until(over);
+  await a.drop();
+  const c = await again(main, code, players[0]);
+  assert.equal(await c.error({ ...old[0], actionId: 'late-action-0' }), 'not_playing');
+  c.send({ type: 'start' });
+  await c.until(m => m.pending || over(m));
+  if (over(c.state)) return;
+  for (const [i, m] of old.entries()) assert.equal(await c.error({ ...m, actionId: `late-action-${i}` }), 'stale_decision');
+  const { game } = await main.stored(code);
+  assert.equal(await c.error({ type: 'leave' }), 'already_started');
+  const { seq } = c.state;
+  c.send({ type: 'again' });
+  await c.until(m => m.seq > seq);
+  assert.deepEqual((await main.stored(code)).game, game);
+  await c.drop();
+});
+
+test('再戦: 部屋の期限を数え直し、部屋数の台帳にも伝える', async () => {
+  const { code, players, clients } = await main.room(['アリス'], { total: 2, appeal: true });
+  const registry = await main.worker.getDurableObjectStorage('Registry', { name: 'main' });
+  const booked = async () => (await registry.exec('SELECT expires_at FROM rooms WHERE code = ?', code))[0].expires_at;
+  await playOut(clients);
+  const before = await booked();
+  const c = await again(main, code, players[0]);
+  assert.ok(Math.abs(c.state.room.expiresAt - c.state.now - 30 * 60_000) < 1000);
+  for (let i = 0; i < 40 && await booked() === before; i++) await sleep(25);
+  assert.equal(await booked(), (await main.stored(code)).expiresAt + 6 * 3_600_000);
+  assert.ok(await booked() > before);
+  await c.drop();
 });
 
 test('トークンは SHA-256 だけを保存する。合わないトークンは切断し、別の端末でつなぐと古い接続を閉じる', async () => {

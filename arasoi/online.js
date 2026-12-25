@@ -64,12 +64,14 @@ export function setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, unco
 
   /* ---------- 部屋の出入り ---------- */
   const setHash = hash => history.replaceState(null, '', location.pathname + location.search + hash);
-  function enter(code, token) {
+  // again は、結果画面で「もう一回」を押して入るとき
+  function enter(code, token, again = false) {
     room?.client.close();
     clearInterval(room?.ticker);
     setHash(`#room=${code}`);
+    store.save(code, token); // 部屋は再戦で延びるので、保存の期限も入るたびに数え直す
     if (!$('net').hidden) { busy(true); note('つないでいます…'); }
-    room = { code, latest: null, skew: 0, queue: [], shown: null, asked: null, pumping: false, deputies: new Set(), client: null, ticker: setInterval(tick, 500) };
+    room = { code, again, latest: null, skew: 0, queue: [], shown: null, asked: null, pumping: false, deputies: new Set(), client: null, ticker: setInterval(tick, 500) };
     room.client = openRoom({ server, code, token, onMessage: receive, onStatus: status, onError: refused });
   }
   // 部屋から離れてタイトルへ。トークンは残すので、あとで戻れる（drop を渡したときだけ捨てる）
@@ -110,8 +112,17 @@ export function setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, unco
       if (waiting?.seat === s.seat && waiting.by === 'cpu' && !s.cpu) room.deputies.add(s.seat);
       else if (s.connected) room.deputies.delete(s.seat);
     }
-    if (msg.room.phase === 'over') room.client.close(); // 結果まで届いた。もうつないでおかなくてよい
-    if (msg.room.phase === 'lobby') return drawLobby('');
+    if (msg.room.phase === 'over') {
+      if (room.again) return void room.client.send({ type: 'again' });
+      room.client.close(); // 結果まで届いた。「もう一回」を押すまで、つないでおかなくてよい
+    }
+    if (msg.room.phase === 'lobby') {
+      if (msg.room.seats[msg.you].back !== false) { room.again = false; return drawLobby(''); }
+      if (room.again || !msg.last) return void room.client.send({ type: 'again' });
+      room.client.close();
+      return result(msg.last.result); // いない間に終わって、ほかの人は先に戻っている
+    }
+    room.again = false;
     if (msg.type === 'snapshot' || !room.playing) {
       // 対局の始まりか、つなぎ直した後。前の演出と判断待ちは捨てて、今の盤面から続ける
       Object.assign(room, { playing: true, queue: [], shown: null, asked: null, pumping: false });
@@ -156,6 +167,11 @@ export function setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, unco
     });
   }
   function refused(error) {
+    if (room.again) {
+      leave();
+      openForm();
+      return note('同じ部屋では続けられませんでした。新しい部屋を作ってください');
+    }
     if (!room.latest || room.latest.room.phase === 'lobby') return drawLobby(messageOf(error));
     // 時間切れや行き違いなら、続けて新しい状態が届く。回答の形が悪かったときだけ、もう一度聞く
     if (error !== 'invalid_answer') return;
@@ -164,8 +180,16 @@ export function setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, unco
   }
   function finish() {
     const { events = [], log = [] } = room.latest;
-    const { result } = [...log, ...events].findLast(e => e.type === 'end');
-    table.result(result, '別の部屋で遊ぶ', v => { leave({ drop: true }); if (v === 'again') openForm(); });
+    result([...log, ...events].findLast(e => e.type === 'end').result);
+  }
+  function result(end) {
+    const { code } = room, token = store.token(code);
+    table.result(end, [...(token ? [['again', 'もう一回（同じメンバー）']] : []), ['new', '別の部屋で遊ぶ'], ['title', 'タイトルへ']], v => {
+      if (v !== 'again') { leave({ drop: true }); if (v === 'new') openForm(); return; }
+      cover('<h2>部屋に戻っています…</h2><button class="btn" data-v="title">タイトルへ</button>');
+      tap($('cover'), '[data-v]').then(() => leave());
+      enter(code, token, true);
+    });
   }
 
   /* ---------- 残り時間と、切断・代打の表示 ---------- */
@@ -189,13 +213,14 @@ export function setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, unco
 
   /* ---------- ロビー ---------- */
   function drawLobby(message) {
+    uncover();
     showScreen('lobby');
-    const { you, room: { code, total, appeal, seats } } = room.latest;
-    const host = you === 0;
+    const { you, room: { code, total, appeal, seats, host: hostSeat = 0 } } = room.latest;
+    const host = you === hostSeat;
     $('lobbyCode').textContent = code;
-    const role = i => [i === 0 ? 'ホスト' : '', i === you ? 'あなた' : ''].filter(Boolean).join('・');
+    const role = i => [i === hostSeat ? 'ホスト' : '', i === you ? 'あなた' : ''].filter(Boolean).join('・');
     put($('lobbySeats'), Array.from({ length: total }, (_, i) => seats[i]
-      ? `<li><span class="nm">${tag(i)}</span><small>${role(i)}${seats[i].connected ? '' : ' 切断中'}</small></li>`
+      ? `<li><span class="nm">${tag(i)}</span><small>${role(i)}${seats[i].back === false ? '不在（CPUが打つ）' : seats[i].connected ? '' : ' 切断中'}</small></li>`
       : '<li class="vacant"><span class="nm">空き</span><small>始めるとCPUが入る</small></li>').join(''), seats.map(s => s.name));
     $('lobbyTotal').innerHTML = [2, 3, 4].map(n =>
       `<button type="button" data-n="${n}" aria-pressed="${n === total}" ${host && n >= seats.length ? '' : 'disabled'}>${n}人</button>`).join('');
@@ -214,7 +239,7 @@ export function setupOnline({ $, opt, saveOpt, put, tag, showScreen, cover, unco
   $('lobbyTotal').onclick = ev => { const b = ev.target.closest('[data-n]:not(:disabled)'); if (b) config({ total: Number(b.dataset.n) }); };
   $('lobbyAppeal').onchange = ev => config({ appeal: ev.target.checked });
   $('lobbyStart').onclick = () => { if (room.client.send({ type: 'start' })) $('lobbyStart').disabled = true; };
-  $('lobbyLeave').onclick = () => leave();
+  $('lobbyLeave').onclick = () => { room.client.send({ type: 'leave' }); leave(); };
 
   async function copy(text) {
     try { return await navigator.clipboard.writeText(text); } catch { /* 許可されない環境では、古いやり方で */ }
