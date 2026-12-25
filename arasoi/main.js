@@ -671,7 +671,7 @@ function drawSetup() {
   $('streak').textContent = `${opt.total}人戦 ${now}連勝中（最高 ${best}）`;
   $('optFirst').innerHTML = [[false, 'ランダム'], [true, 'じゃんけん']].map(([v, t]) => `<button type="button" data-j="${v}" aria-pressed="${opt.janken === v}">${t}</button>`).join('');
   $('optFirst').onclick = ev => { const b = ev.target.closest('[data-j]'); if (b) { opt.janken = b.dataset.j === 'true'; saveOpt(); drawSetup(); } };
-  $('optGold').innerHTML = [2, 3].map(n => `<button type="button" data-g="${n}" aria-pressed="${opt.gold === n}">${n}枚${n === 3 ? '（長く残れる）' : ''}</button>`).join('');
+  $('optGold').innerHTML = [[2, 'ノーマル'], [3, 'リッチ']].map(([n, t]) => `<button type="button" data-g="${n}" aria-pressed="${opt.gold === n}">${n}枚 ${t}</button>`).join('');
   $('optGold').onclick = ev => { const b = ev.target.closest('[data-g]'); if (b) { opt.gold = Number(b.dataset.g); saveOpt(); drawSetup(); } };
   $('go').textContent = `はじめる（人間${opt.humans}人${cpus ? ` と CPU${cpus}人` : ''}）`;
   $('optAppeal').checked = opt.appeal;
@@ -685,7 +685,7 @@ document.querySelector('.rulesBody').innerHTML = `
   <h2>ルール</h2>
   <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li><li>人間が全員脱落したら、「結果まで早送り」で残りを飛ばせる（ネット対戦を除く）</li><li>演出の途中で画面に触れると、次へ進む</li><li>対局中に「記録」を押すと、これまでの出来事を見返せる</li></ul>
   <h3>はじめの人</h3><ul><li>ランダムで決めるか、じゃんけんで決めるかを選べる。そこから時計回り</li></ul>
-  <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚。お金はタイトルで3枚も選べる（ネット対戦は2枚）。3枚のほうが、早く脱落しにくい</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
+  <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚（ノーマル）。お金はタイトルで3枚（リッチ）も選べる（ネット対戦は2枚）。リッチのほうが、早く脱落しにくい</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
   <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
   <section class="look"><h3>町の見かた</h3><ul><li>分かるのは、合計の枚数と町の様子だけ</li><li>守備が1枚だけのときは、町に何も出ない</li></ul>
