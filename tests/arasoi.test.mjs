@@ -323,13 +323,16 @@ test('transfer は当事者にだけ渡した全札の種類を公開する', ()
   for (const seat of [0, 1]) assert.deepEqual(eventFor(event, seat), { ...visible, cards: [{ type: 'gOil' }, { type: 'g50' }] });
 });
 
-test('event はイベント札と無効の座席を公開し、lost は本人にも枚数だけ', () => {
+test('event は、無効にした国を本人にだけ知らせ、ほかの人には失ったカード0枚の国と区別がつかない', () => {
   const event = { type: 'event', seat: 0, card: { id: 8, type: 'evAlien' }, shielded: [1],
     lost: [{ seat: 0, cards: [{ id: 10, type: 'def3' }] }, { seat: 2, cards: [] }] };
   for (const seat of [0, 1, 2]) assert.deepEqual(eventFor(event, seat), {
-    type: 'event', seat: 0, card: { type: 'evAlien' }, shielded: [1],
-    lost: [{ seat: 0, count: 1 }, { seat: 2, count: 0 }],
+    type: 'event', seat: 0, card: { type: 'evAlien' }, shielded: seat === 1 ? [1] : [],
+    lost: [{ seat: 0, count: 1 }, { seat: 1, count: 0 }, { seat: 2, count: 0 }],
   });
+  // 持ち主が入れ替わっても、ほかの人と、全員に配る記録（座席なし）に届くものは同じ
+  const other = { ...event, shielded: [2], lost: [event.lost[0], { seat: 1, cards: [] }] };
+  for (const seat of [0, null]) assert.deepEqual(eventFor(event, seat), eventFor(other, seat));
 });
 
 test('攻撃札、守備札、結果表は全員公開。公開イベントにはカード ID を一切含めない', () => {

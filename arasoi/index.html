@@ -84,10 +84,10 @@
 <p id="netBar" role="status" hidden>通信が切れました。つなぎ直しています…</p>
 <dialog id="guide" aria-label="あそびかた">
   <div class="slides" tabindex="0">
-    <section><img src="img/goal.webp" width="1000" height="560" alt="ビルが建った豊かな町、平和な町、壊れた町"><h2>一番お金を集めた国の勝ち</h2><p>お金の山札がなくなったら終了。途中でお金カードが0枚になった国は、脱落する。</p></section>
+    <section><div class="pic" role="img" aria-label="ビルが建った豊かな町、壊れた町、平和な町"><span class="view" data-t='{"money":2,"defense":0,"soldiers":0}'></span><span class="view" data-t='{"money":0,"defense":0,"soldiers":0}'></span><span class="view" data-t='{"money":1,"defense":0,"soldiers":0}'></span></div><h2>一番お金を集めた国の勝ち</h2><p>お金の山札がなくなったら終了。途中でお金カードが0枚になった国は、脱落する。</p></section>
     <section><img src="img/turn.webp" width="1000" height="560" alt="攻撃、守備、お金の3つの山札"><h2>自分の番は、1つだけ</h2><p>山札を1枚引くか、攻撃カードを1枚使う。守備を引くときだけ、お金カードを1枚払う。</p></section>
     <section><img src="img/fight.webp" width="1000" height="560" alt="攻撃3が守備1に当たり、お金カードが2枚、攻撃した人へ動く"><h2>差の数だけ、お金が動く</h2><p>攻撃3に守備1なら、守った人が2枚渡す。守備のほうが大きいと、逆に攻撃した人が渡す。</p></section>
-    <section><img src="img/town.webp" width="1000" height="560" alt="壊れた町、ミサイルと兵隊がいる町、戦闘機が飛ぶ豊かな町"><h2>町を見て、ねらう国を決める</h2><p>ビルはお金持ち。ミサイルと戦闘機は守備、兵隊は攻撃カードを持っている合図。</p></section>
+    <section><div class="pic" role="img" aria-label="戦闘機が飛ぶ豊かな町、見張りが昼寝している壊れた町、ミサイルと兵隊がいる町"><span class="view" data-t='{"money":2,"defense":2,"soldiers":0}'></span><span class="view" data-t='{"money":0,"defense":0,"soldiers":0}'></span><span class="view" data-t='{"money":1,"defense":1,"soldiers":3}'></span></div><h2>町を見て、ねらう国を決める</h2><p>ビルはお金持ち。ミサイルと戦闘機は守備、兵隊は攻撃カードを持っている合図。見張りが昼寝中なら、守りがうすい。</p></section>
   </div>
   <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <div class="pair"><button class="btn" type="button" id="guidePrev"></button><button class="btn main" type="button" id="guideNext"></button></div>

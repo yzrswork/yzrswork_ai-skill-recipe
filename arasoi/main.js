@@ -119,6 +119,17 @@ const tap = (root, selector) => new Promise(resolve => {
 let ui = {};
 let towns = [];
 const townFor = seat => towns[seat] ??= makeTown(REDUCED);
+// 対局の外（あそびかた、ルール、結果）で見せる町。townView で置き場所を書き、drawTowns が絵を入れる
+const PEACE = { money: 1, defense: 0, soldiers: 0 };
+const townView = t => `<span class="view" data-t='${JSON.stringify(t)}'></span>`;
+function drawTowns(root) {
+  root.querySelectorAll('.view[data-t]').forEach(el => {
+    const t = JSON.parse(el.dataset.t), town = makeTown(true);
+    town.update(t);
+    el.style.background = SKY[t.money];
+    el.replaceChildren(town.el);
+  });
+}
 function resetBoard() { towns = []; $('rivals').dataset.key = ''; fx.clear(); }
 // 枠は対局の初めに1回だけ作り、あとは中身だけを変える（作り直すと、町の動きが途切れる）
 function buildBoard(S, me) {
@@ -216,7 +227,7 @@ function keepPast(e) {
     case 'draw': if (last?.type !== 'pay') add(`${tag(e.seat)}がカードを1枚引いた`); else last.type = 'draw'; break;
     case 'event': {
       const lost = e.lost.filter(l => l.count).map(l => `${tag(l.seat)} -${l.count}枚`);
-      add(`${tag(e.seat)}が「${CARDS[e.card.type].name}」を引いた<small>${[...lost, ...e.shielded.map(s => `${tag(s)}は無効`)].join('、') || '影響なし'}</small>`); break;
+      add(`${tag(e.seat)}が「${CARDS[e.card.type].name}」を引いた<small>${lost.join('、') || '影響なし'}</small>`); break;
     }
     case 'attack': add(`${tag(e.from)}が${tag(e.to)}に攻撃${CARDS[e.card.type].power}を使った`); break;
     case 'appeal': add(`${tag(e.seat)}が募集をかけた`); break;
@@ -248,7 +259,7 @@ function record(e) {
     else if (!e.net) add(20 + e.power, e.to, `攻撃${e.power}をぴったり防いだ`);
     else if (e.paid) add(30 + 5 * e.paid, e.from, `攻撃${e.power}で、お金カードを${e.paid}枚うばった`);
   } else if (e.type === 'out' && game.hit?.to === e.seat) add(80, game.hit.from, `攻撃${game.hit.power}で、とどめを刺した！`);
-  else if (e.type === 'event') for (const seat of e.shielded) add(25, seat, `非加盟国の力で「${CARDS[e.card.type].name}」を無効にした`);
+  else if (e.type === 'event') for (const seat of e.shielded.filter(mine)) add(25, seat, `非加盟国の力で「${CARDS[e.card.type].name}」を無効にした`);
   else if (e.type === 'turn') game.hit = null;
 }
 async function onEvent(e, S) {
@@ -281,7 +292,8 @@ async function onEvent(e, S) {
     case 'event': {
       SFX.event(); render();
       const hit = e.lost.filter(l => l.count).map(l => `${tag(l.seat)} -${l.count}枚`);
-      const safe = e.shielded.map(s => `${tag(s)}は非加盟国なので無効`);
+      // 無効にしたことは本人にだけ見せる。持ち主が分かってしまうため（更新前の部屋サーバーは全員分を送ってくる）
+      const safe = e.shielded.filter(mine).map(s => `${tag(s)}は非加盟国なので無効`);
       say(`${nm(e.seat)}が「${CARDS[e.card.type].name}」を引いた`);
       stage(`${cardHtml(e.card.type)}<div><h2>${CARDS[e.card.type].text}</h2><p>${[...hit, ...safe].join(' / ') || '影響なし'}</p></div>`, 'hot side');
       for (const l of e.lost) if (l.count) fx.boom(townEl(l.seat), 3);
@@ -350,7 +362,7 @@ async function confirm(label) {
 const TIPS = {
   gold: '一番お金を集めた国の勝ち！ まずは「お金」を引こう。0枚になると脱落',
   strike: '攻撃カードがある！ タップすると、ねらう国をえらべる。山札を引いてもいい',
-  target: 'ねらう国をタップ。ミサイルや戦闘機がない国は、守りがうすい',
+  target: 'ねらう国をタップ。見張りが昼寝している国は、守りがうすい',
   defense: 'お金カードを1枚払うと「守備」を引ける。持っておくと、攻撃されたときに守れる',
   attack: '「攻撃」の山札も引ける。攻撃カードのほかに、イベントも入っている',
   defend: '攻撃された！ 守備カードをえらんで守ろう。足りない数だけ、お金カードを渡す',
@@ -611,8 +623,9 @@ function showResult({ winners, reason, table }, { streak = '', peace = false, se
   if (peace) {
     SFX.win();
     cover(`<div class="body peace"><h2>ゲームクリア</h2><p class="praise">あなた達は凄い！！</p>
-      <ul>${table.map(p => `<li><img src="img/town/peace.webp" alt="">${tag(p.seat)}</li>`).join('')}</ul>
+      <ul>${table.map(p => `<li>${townView(PEACE)}${tag(p.seat)}</li>`).join('')}</ul>
       <p class="world">争いの無い世界！！！</p><p>kill me Elkとyzrsworkから感謝を！</p></div>${foot}`, table.map(p => p.name), 'result');
+    drawTowns($('cover'));
     tap($('cover'), '[data-v]').then(next);
     return;
   }
@@ -690,20 +703,20 @@ document.querySelector('.rulesBody').innerHTML = `
   <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li><li>人間が全員脱落したら、「結果まで早送り」で残りを飛ばせる（ネット対戦を除く）</li><li>演出の途中で画面に触れると、次へ進む</li><li>対局中に「記録」を押すと、これまでの出来事を見返せる</li></ul>
   <h3>はじめの人</h3><ul><li>ランダムで決めるか、じゃんけんで決めるかを選べる。そこから時計回り</li></ul>
   <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚（ノーマル）。お金はタイトルで3枚（リッチ）も選べる（ネット対戦は2枚）。リッチのほうが、早く脱落しにくい</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
-  <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる</li><li>お金カードを引く</li>
+  <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる。無効にした国があっても、分かるのは本人だけ</li><li>お金カードを引く</li>
   <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
-  <section class="look"><h3>町の見かた</h3><ul><li>分かるのは、合計の枚数と町の様子だけ</li><li>守備が1枚だけのときは、町に何も出ない</li></ul>
+  <section class="look"><h3>町の見かた</h3><ul><li>分かるのは、合計の枚数と町の様子だけ</li><li>守備が0〜1枚の国は、見張りが昼寝している。1枚持っているかどうかは分からない</li></ul>
   <div class="towns">${[
     [{ money: 0, defense: 0, soldiers: 0 }, 'お金 1〜2枚'], [{ money: 1, defense: 0, soldiers: 0 }, 'お金 3〜5枚'], [{ money: 2, defense: 0, soldiers: 0 }, 'お金 6枚以上'],
     [{ money: 1, defense: 1, soldiers: 0 }, '守備 2〜3枚'], [{ money: 1, defense: 2, soldiers: 0 }, '守備 4枚以上'], [{ money: 1, defense: 0, soldiers: 3 }, '攻撃 1枚ごとに兵隊1人'],
-  ].map(([t, label]) => `<div><span class="view" data-t='${JSON.stringify(t)}' style="background:${SKY[t.money]}"></span><b>${label}</b>${townText(t)}</div>`).join('')}</div></section>
+  ].map(([t, label]) => `<div>${townView(t)}<b>${label}</b>${townText(t)}</div>`).join('')}</div></section>
   <h3>連勝</h3><ul><li>人間1人のとき、CPUに続けて勝った数を人数ごとに数える</li><li>負けるか、途中でやめると0に戻る。同点は数が変わらない</li><li>ネット対戦は数えない</li></ul>
   <h3>ネット対戦</h3><ul><li>部屋を作り、コードか招待リンクを送って集まる。空いた席にはCPUが入る</li><li>自分の番は90秒、守備と募集の返事は60秒まで。過ぎると、その判断だけCPUが打つ</li><li>通信が切れても、同じ端末なら続きに戻れる。いない間はCPUが打つ</li><li>終わったら、同じメンバーでもう一回遊べる。戻っていない人の分はCPUが打ち、途中からでも戻れる</li></ul>
   <h3>攻撃と守備</h3><ul><li>守備は何枚でも選べる</li><li>攻撃が上回った数だけ、守った人がお金カードを渡す</li><li>守備が上回った数だけ、攻撃した人がお金カードを渡す</li>
   <li>どのお金カードが渡るかは、どちらの場合もランダム</li><li>使ったカードは破棄。山札には戻らない</li></ul>
   <h3>募集</h3><ul><li>自分の番が来る前に2回以上攻撃されたら、2回目から募集できる</li><li>攻撃した人以外の全員から、カードを1枚ずつもらう。どれを渡すかは渡す人が選ぶ</li><li>最後のお金1枚は渡さなくてよい</li></ul>
   <h3>カード（全50枚）</h3><div class="gallery">${Object.entries(CARDS).map(([t, c]) => `<div>${cardHtml(t)}<b>${c.special ? '3種で1枚' : `${c.count}枚`}</b>${c.text || ''}</div>`).join('')}</div>`;
-document.querySelectorAll('.towns .view').forEach(el => { const town = makeTown(true); town.update(JSON.parse(el.dataset.t)); el.append(town.el); });
+drawTowns(document);
 // 対局中に開いたときは、すぐ見たい「町の見かた」を先頭に出す
 const look = document.querySelector('.look'), lookHome = look.nextElementSibling;
 function placeLook() { $('table').hidden ? lookHome.before(look) : document.querySelector('.rulesBody h2').after(look); }
