@@ -184,9 +184,11 @@ export function eventFor(event, seat) {
       if (seat === from || seat === to) out.cards = cards.map(face);
       return out;
     }
+    // 無効にした国（非加盟国の持ち主）は、本人にだけ知らせる。ほかの人には「失ったカード0枚」の国と同じ形で届ける
     case 'event': return {
-      type, seat: event.seat, card: face(card), shielded: [...event.shielded],
-      lost: event.lost.map(l => ({ seat: l.seat, count: l.cards.length })),
+      type, seat: event.seat, card: face(card), shielded: event.shielded.filter(s => s === seat),
+      lost: [...event.lost.map(l => ({ seat: l.seat, count: l.cards.length })), ...event.shielded.map(s => ({ seat: s, count: 0 }))]
+        .sort((a, b) => a.seat - b.seat),
     };
     case 'attack': return { type, from, to, card: face(card) };
     case 'defend': return { type, from, to, cards: cards.map(face), power: event.power, net: event.net, paid: event.paid };
