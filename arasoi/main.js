@@ -2,7 +2,7 @@ import { toggleCard, paymentPreview, defendResult } from './choices.js';
 import { CARDS, SPECIALS, isKind, powerOf, worthOf, formatMoney, makeRng, playGame } from './engine.js';
 import { makeCpu } from './cpu.js';
 import { face, back } from './art.js';
-import { SKY, SKY_GONE, makeTown, townText } from './town.js';
+import { SKY, SKY_GONE, makeTown, partyArt, townText } from './town.js';
 import { makeFx } from './fx.js';
 import { armsDrawn, isPeace, isSettled, watchPeace } from './peace.js';
 import { setupOnline } from './online.js';
@@ -120,7 +120,6 @@ let ui = {};
 let towns = [];
 const townFor = seat => towns[seat] ??= makeTown(REDUCED);
 // 対局の外（あそびかた、ルール、結果）で見せる町。townView で置き場所を書き、drawTowns が絵を入れる
-const PEACE = { money: 1, defense: 0, soldiers: 0 };
 const townView = t => `<span class="view" data-t='${JSON.stringify(t)}'></span>`;
 function drawTowns(root) {
   root.querySelectorAll('.view[data-t]').forEach(el => {
@@ -622,10 +621,13 @@ function showResult({ winners, reason, table }, { streak = '', peace = false, se
   const foot = `<div class="foot">${choices.map(([v, label], i) => `<button class="btn${i ? '' : ' main'}" data-v="${v}">${label}</button>`).join('')}</div>`;
   if (peace) {
     SFX.win();
-    cover(`<div class="body peace"><h2>ゲームクリア</h2><p class="praise">あなた達は凄い！！</p>
-      <ul>${table.map(p => `<li>${townView(PEACE)}${tag(p.seat)}</li>`).join('')}</ul>
-      <p class="world">争いの無い世界！！！</p><p>kill me Elkとyzrsworkから感謝を！</p></div>${foot}`, table.map(p => p.name), 'result');
-    drawTowns($('cover'));
+    // 題名から（仮）が取れてから、見張りたちの昼寝が出る。待たせないよう、ボタンは最初から押せる
+    cover(`<div class="body peace"><h2>争いのない世界<span class="kari" aria-hidden="true">（仮）</span></h2>
+      <div class="after">${partyArt(table.length)}<ul>${table.map(p => `<li>${tag(p.seat)}</li>`).join('')}</ul>
+      <p class="praise">あなた達は凄い！！</p><p>kill me Elkとyzrsworkから感謝を！</p></div></div>${foot}`, table.map(p => p.name), 'result');
+    // 「動きを減らす」設定では CSS の動きが全部止まるので、落とさずに消す
+    const kari = $('cover').querySelector('.kari');
+    if (REDUCED) setTimeout(() => { kari.style.visibility = 'hidden'; }, 1300);
     tap($('cover'), '[data-v]').then(next);
     return;
   }
@@ -633,11 +635,12 @@ function showResult({ winners, reason, table }, { streak = '', peace = false, se
   if (winners.length) SFX.win();
   const head = settled ? '平和に解決した！' : !names.length ? '全員脱落。勝者なし' : names.length > 1 ? `${names.join('と')}が同点で勝ち` : `${names[0]}の勝ち！`;
   const order = [...table].sort((a, b) => b.alive - a.alive || b.worth - a.worth);
-  cover(`<div class="body"><h2>${head}</h2>${streak ? `<p class="streak">${streak}</p>` : ''}<p>${reason === 'empty' ? 'お金の山札がなくなって終了' : '最後まで残って終了'}${view ? `<br>攻撃と守備の山札から引いたカード ${armsDrawn(view)}枚` : ''}</p>
+  cover(`<div class="body"><h2>${head}</h2>${view && winners.length ? `<div class="won">${winners.map(w => townView(view.players[w].town)).join('')}</div>` : ''}${streak ? `<p class="streak">${streak}</p>` : ''}<p>${reason === 'empty' ? 'お金の山札がなくなって終了' : '最後まで残って終了'}${view ? `<br>攻撃と守備の山札から引いたカード ${armsDrawn(view)}枚` : ''}</p>
     ${game?.best ? `<p class="best"><small>一番の見せ場</small>${tag(game.best.seat)}が${game.best.text}</p>` : ''}
     <ol class="rank">${order.map(p => `<li class="${winners.includes(p.seat) ? 'win' : ''}"><div class="top"><span>${tag(p.seat)}</span><span>${p.alive ? formatMoney(p.worth) : '脱落'}</span></div>
       ${p.gold.length ? `<div class="row">${sortHand(p.gold).map(c => cardHtml(c.type)).join('')}</div>` : ''}</li>`).join('')}</ol></div>
     ${foot}`, table.map(p => p.name), 'result');
+  drawTowns($('cover'));
   tap($('cover'), '[data-v]').then(next);
 }
 
@@ -700,7 +703,7 @@ function drawChips() {
 }
 document.querySelector('.rulesBody').innerHTML = `
   <h2>ルール</h2>
-  <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li><li>人間が全員脱落したら、「結果まで早送り」で残りを飛ばせる（ネット対戦を除く）</li><li>演出の途中で画面に触れると、次へ進む</li><li>対局中に「記録」を押すと、これまでの出来事を見返せる</li></ul>
+  <h3>勝ち負け</h3><ul><li>お金の山札がなくなったら終了。一番お金を持っている人が勝ち</li><li>お金カードが0枚になったら脱落。最後の1人になっても勝ち</li><li>人間が全員脱落したら、「結果まで早送り」で残りを飛ばせる（ネット対戦を除く）</li><li>演出の途中で画面に触れると、次へ進む</li><li>対局中に、直前の出来事が出ている1行を押すと、これまでの出来事を見返せる</li></ul>
   <h3>はじめの人</h3><ul><li>ランダムで決めるか、じゃんけんで決めるかを選べる。そこから時計回り</li></ul>
   <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚（ノーマル）。お金はタイトルで3枚（リッチ）も選べる（ネット対戦は2枚）。リッチのほうが、早く脱落しにくい</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる。無効にした国があっても、分かるのは本人だけ</li><li>お金カードを引く</li>

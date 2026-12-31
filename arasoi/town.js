@@ -1,4 +1,6 @@
 // 手札の様子を町の絵で見せる。受け取るのは engine.js の townOf の結果だけ（枚数そのものは知らない）
+import { moodOf, napping, party, standing } from './guard.js';
+
 // 絵はすべてコードで描いた平らな SVG。町の様子（お金）を奥に、守備と兵隊（読み合いの手がかり）を手前に大きく描く
 const MONEY = ['壊れた町', '平和な町', 'バブルな人々'];
 const DEFENSE = ['見張りは昼寝中', 'ミサイル設置', 'ミサイルと戦闘機'];
@@ -30,18 +32,17 @@ const SCENE = [
 const GONE = `${ground('#a9a58f')}<path d="M60 58V40" stroke-width="3"/><path d="M40 22h40v19H40z" fill="#fbf6e8"/><text x="60" y="36.5" text-anchor="middle" font-size="14" font-weight="900" fill="#22302f" stroke="none">更地</text>
   <path d="M20 58l2-5 2 5M96 60l2-5 2 5" fill="none"/>`;
 
-// 守備が0〜1枚。どちらなのかは分からない（0枚と1枚で絵を変えない）
-const NAP = `<g transform="translate(96 63)"><path d="M3 0V-29" stroke-width="2"/><path d="M-17-25Q3-47 23-25z" fill="#fbf6e8"/><path d="M-17-25Q-13-34 3-36-3-32-4-25zM10-25Q9-32 3-36 19-34 23-25z" fill="#d0432b"/>
-  <path d="M-16-1l5-6H8l8-9M-9-7l-2 7M7-7l3 7" fill="none" stroke-width="2"/><path d="M-13-9L4-9l7-8 3 3-8 9h-19z" fill="#5f8ea6"/><circle cx="14" cy="-18" r="4" fill="#f3d3b0"/><path d="M10-19q1-5 5-4 4 1 3 5z" fill="#45603a"/>
-  <g class="zzz"><path d="M-14-26l3 6-8-5q-13 0-13-9t13-9q12 0 12 9 0 6-7 8z" fill="#fff"/><path d="M-27-38h7l-7 8h7M-16-35h5l-5 5h5" fill="none" stroke-width="1.8"/></g></g>`;
-const LAUNCHER = `<g transform="translate(92 60)"><path d="M-17 0h38v-7h-38z" fill="#56705a"/><path d="M12-7v-8h6l3 8z" fill="#7d9a80"/><g fill="#22302f"><circle cx="-11" cy="1" r="3.2"/><circle cx="1" cy="1" r="3.2"/><circle cx="14" cy="1" r="3.2"/></g>
+const LAUNCHER = `<g transform="translate(99 61)"><path d="M-17 0h38v-7h-38z" fill="#56705a"/><path d="M12-7v-8h6l3 8z" fill="#7d9a80"/><g fill="#22302f"><circle cx="-11" cy="1" r="3.2"/><circle cx="1" cy="1" r="3.2"/><circle cx="14" cy="1" r="3.2"/></g>
   ${[-15, -5, 5].map(x => `<g transform="translate(${x} -7) rotate(18)"><path d="M-3 0v-20h6V0z" fill="#fbf6e8"/><path d="M-3-20q0-7 3-10 3 3 3 10zM-3 0l-2 2v-7l2-2zM3 0l2 2v-7l-2-2z" fill="#d0432b"/></g>`).join('')}</g>`;
 const jet = (x, y) => `<g transform="translate(${x} ${y}) scale(1.35)"><g class="jet"><path d="M-30 1h16M-26 4h10" stroke="#fff" stroke-width="1.6"/><path d="M-12-1l-3-6h4l5 5h9q7 0 11 3-5 3-11 3h-14z" fill="#dfe7ec"/><path d="M-15-7h4l2 2h-5z" fill="#d0432b"/><path d="M-3 2l-7 7h4l9-7z" fill="#7f929f"/><path d="M4-2h3q3 0 4 2H4z" fill="#4f9fc4"/></g></g>`;
-const DEFENDERS = [NAP, LAUNCHER, jet(34, 1) + jet(86, 8) + LAUNCHER];
-const soldier = x => `<g transform="translate(${x} 64) scale(2)" stroke-width=".75"><path d="M0-6v5M0-1l-2 1M0-1l2 1" fill="none"/><path d="M-2-1v-5h4v5z" fill="#5f7a4c"/><circle cy="-7.5" r="2" fill="#f3d3b0"/><path d="M-2.8-8q0-3.2 2.8-3.2T2.8-8z" fill="#45603a"/><path d="M3.4-12V-1" stroke-width=".9"/></g>`;
+const JETS = jet(28, -3) + jet(90, -1);
+// 守備が0〜1枚なら、見張りが昼寝している。どちらなのかは分からない（0枚と1枚で絵を変えない）
+const guard = t => t.defense ? (t.defense === 2 ? JETS : '') + LAUNCHER + standing(moodOf(t)) : napping(moodOf(t));
+const soldier = (x, y = 64) => `<g transform="translate(${x} ${y}) scale(2)" stroke-width=".75"><path d="M0-6v5M0-1l-2 1M0-1l2 1" fill="none"/><path d="M-2-1v-5h4v5z" fill="#5f7a4c"/><circle cy="-7.5" r="2" fill="#f3d3b0"/><path d="M-2.8-8q0-3.2 2.8-3.2T2.8-8z" fill="#45603a"/><path d="M3.4-12V-1" stroke-width=".9"/></g>`;
+// 4人からは2列に並べ、見張りに隠れず人数を数えられるようにする
 function army(n) {
-  const step = Math.min(13, 60 / Math.max(1, n - 1));
-  return Array.from({ length: n }, (_, i) => soldier(7 + i * step)).join('');
+  const front = n > 3 ? Math.ceil(n / 2) : n, step = Math.min(12, 26 / Math.max(1, front - 1));
+  return Array.from({ length: n }, (_, i) => i < n - front ? soldier(5 + i * step, 49) : soldier(5 + (i - n + front) * step)).join('');
 }
 
 // 演出（fx.js）用の小さな絵。[幅, 高さ, 中身]。rocket は右向き
@@ -65,6 +66,11 @@ const MOTION = {
   up: [{ transform: 'translateY(22%) scaleY(.7)' }, { transform: 'scaleY(1.06)', offset: .7 }, { transform: 'none' }],
   down: [{ transform: 'translateX(-3%)' }, { transform: 'translateX(3%)' }, { transform: 'translateX(-2%) scaleY(.9)' }, { transform: 'none' }],
 };
+// 裏エンディングの絵。n は参加した国の数
+export function partyArt(n) {
+  const [w, body] = party(n);
+  return svg(`0 -34 ${w} 116`, body, 'class="party" preserveAspectRatio="xMidYMax meet" aria-hidden="true"');
+}
 const layer = className => svg('0 -14 120 79', '', `class="${className}" preserveAspectRatio="xMidYMax meet" aria-hidden="true"`);
 
 // 1つの国の町。同じ要素を使い回し、変わったところだけを描き直して動かす。update(null) は脱落
@@ -75,12 +81,13 @@ export function makeTown(still = false) {
   el.innerHTML = layer('base') + layer('guard') + layer('army');
   const parts = [...el.children], now = [];
   return { el, update(t) {
-    // [変わったか比べる値, 絵]
-    [[t ? t.money : -1, () => t ? SCENE[t.money] : GONE], [t ? t.defense : -1, () => t ? DEFENDERS[t.defense] : ''], [t?.soldiers ?? 0, () => army(t?.soldiers ?? 0)]].forEach(([next, draw], i) => {
-      if (next === now[i]) return;
+    // [増えたか減ったかを比べる値, 絵, 見張りの表情]。表情だけが変わったときは描き直すだけで、守備が動いたようには見せない
+    [[t ? t.money : -1, () => t ? SCENE[t.money] : GONE], [t ? t.defense : -1, () => t ? guard(t) : '', t && moodOf(t)], [t?.soldiers ?? 0, () => army(t?.soldiers ?? 0)]].forEach(([next, draw, mood], i) => {
+      const last = now[i];
+      if (last && next === last.next && mood === last.mood) return;
       parts[i].innerHTML = draw();
-      if (now[i] !== undefined && !still) parts[i].animate(MOTION[next > now[i] ? 'up' : 'down'], { duration: 380, easing: 'ease-out' });
-      now[i] = next;
+      if (last && next !== last.next && !still) parts[i].animate(MOTION[next > last.next ? 'up' : 'down'], { duration: 380, easing: 'ease-out' });
+      now[i] = { next, mood };
     });
     el.setAttribute('aria-label', t ? townText(t) : '更地');
   } };
