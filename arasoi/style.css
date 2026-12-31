@@ -131,10 +131,9 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 /* イベント。町の変化が見えるよう、山札の場所に収めて、カードの右に文を置く */
 #stage.side{inset:0;flex-direction:row;gap:14px;--cw:min(72px,24cqw)}#stage.side>div:last-child{flex:0 1 auto;min-width:0}
 #stage.hot{border-color:var(--red);border-width:4px}
-#logLine{position:relative;display:flex;align-items:center;gap:8px;width:100%;padding:3px 4px 3px 8px;border-radius:9px;background:rgba(251,246,232,.85);font-size:14px;font-weight:700;line-height:1.35}
+#logLine{position:relative;display:flex;align-items:center;gap:8px;width:100%;padding:3px 8px;border-radius:9px;background:rgba(251,246,232,.85);font-size:14px;font-weight:700;line-height:1.35}
 #logLine::after{content:"";position:absolute;inset:-8px 0} /* 指で押しやすいよう、押せる範囲だけ広げる */
 #log{flex:1;min-width:0;min-height:1.35em}
-#logLine b{flex:none;padding:1px 8px;border-radius:7px;background:var(--ink);color:var(--paper);font-size:12px}
 #mineHead{position:relative;display:flex;justify-content:space-between;align-items:center;height:62px;overflow:hidden;padding:0 8px;border:2.5px solid var(--ink);border-radius:12px;font-weight:900;font-size:14px;font-variant-numeric:tabular-nums}
 /* 自分の町は、名前と金額の間に置く。守備や兵隊が札に隠れると、相手からの見え方が分からない */
 #mineHead .town{position:relative;flex:0 99 150px;min-width:84px;height:100%}
@@ -195,11 +194,18 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 .result .foot .btn{flex:1 1 0;padding:8px 4px;white-space:nowrap;font-size:min(16px,4.2vw)}.result .foot .btn.main{flex:1 0 100%}
 .hands{display:flex;gap:8px}.hands .btn{font-size:18px;padding:12px 0}
 .peace{text-align:center}.panel:has(>.peace){background:linear-gradient(#cfe6e2,#fbf3dc)}
-.result .peace{gap:18px;padding-block:26px}
-.peace h2{font-size:34px}.peace .praise{font-size:21px;font-weight:900}.peace .world{font-size:min(25px,6.4vw);font-weight:900}
-.peace ul{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
-.peace li{flex:0 1 44%;min-width:0;font-weight:900;overflow-wrap:anywhere}
-.peace .view{position:relative;display:block;overflow:hidden;width:100%;height:96px;margin-bottom:4px;border:2.5px solid var(--ink);border-radius:12px;background:#a9cbcc}
+.result .peace{gap:10px;padding-block:22px}
+.peace h2{font-size:min(42px,10.6vw);line-height:1.2}.peace .praise{font-size:21px;font-weight:900}
+.peace .kari{display:block;height:30px;font-size:22px;transform-origin:12% 0;animation:kari 1s ease-in 1.3s both}
+.peace .after{display:grid;gap:14px;animation:after .8s ease-out 2.1s both}
+.peace .party{display:block;width:100%;height:auto;max-height:190px;border:2.5px solid var(--ink);border-radius:12px;background:#bfe0e6}
+.peace ul{list-style:none;display:flex;margin-top:-6px}
+.peace li{flex:1 1 0;min-width:0;overflow:hidden;font-weight:900;font-size:13px;white-space:nowrap;text-overflow:ellipsis}
+@keyframes kari{35%{transform:rotate(16deg)}50%{transform:rotate(11deg);opacity:1}100%{transform:translateY(90px) rotate(38deg);opacity:0}}
+@keyframes after{from{opacity:0}}
+/* 勝った国の、決着したときの町 */
+.won{display:flex;gap:8px}.won .view{position:relative;flex:1;min-width:0;height:150px;overflow:hidden;border:2.5px solid var(--ink);border-radius:12px}.won .town{height:96%}
+@media (max-height:600px){.won .view{height:120px}.result .peace{gap:4px;padding-block:12px}.peace h2{font-size:34px}.peace .kari{height:24px;font-size:18px}.peace .after{gap:8px}.peace .party{max-height:128px}.peace .praise{font-size:18px}}
 .rank{list-style:none;display:grid;gap:8px;text-align:left;--cw:52px}
 .rank li{border:2px solid var(--ink);border-radius:12px;padding:8px 10px;background:var(--paper2)}
 .rank li.win{background:var(--paper);border-width:4px}
@@ -214,13 +220,13 @@ input[type=text]{display:block;width:100%;min-height:46px;padding:6px 12px;font:
 .slides img{display:block;width:100%;height:auto;background:#cfe3e0;border-bottom:2.5px solid var(--ink)}
 /* 町の絵3つ。上に1つ、下に2つ */
 .slides .pic{display:grid;grid-template:1fr 1fr/1fr 1fr;gap:2.5px;aspect-ratio:1000/560;background:var(--ink);border-bottom:2.5px solid var(--ink)}
-.pic .view{position:relative;overflow:hidden}.pic .view:first-child{grid-column:1/3}.pic .town,.peace .town{height:96%}
+.pic .view{position:relative;overflow:hidden}.pic .view:first-child{grid-column:1/3}.pic .town{height:96%}
 .slides h2{padding:14px 18px 4px;font-size:min(21px,5.6vw);line-height:1.3;font-weight:900}
 .slides p{padding:0 18px;font-size:15px;line-height:1.6}
 .dots{display:flex;justify-content:center;gap:8px;padding:12px}
 .dots i{width:9px;height:9px;border-radius:9px;border:2px solid var(--ink)}.dots i.on{width:22px;background:var(--ink)}
 #guide .pair{padding:0 14px 16px}
-@media (orientation:landscape) and (max-height:470px){.overlay.result{padding-block:8px}.result .body{gap:8px;padding:10px 16px}.result .peace{gap:6px;padding-block:8px}.peace h2{font-size:24px}.peace .praise,.peace .world{font-size:18px}.peace li{flex-basis:21%;font-size:13px}.result .foot{padding:8px 16px}.result .foot .btn.main{flex:1 1 0}}
+@media (orientation:landscape) and (max-height:470px){.overlay.result{padding-block:8px}.result .body{gap:8px;padding:10px 16px}.result .peace{gap:6px;padding-block:8px}.won .view{height:84px}.peace h2{font-size:24px}.peace .party{max-height:96px}.result .foot{padding:8px 16px}.result .foot .btn.main{flex:1 1 0}}
 /* 横向き: 絵の右に文を置く */
 @media (orientation:landscape) and (max-height:560px){#guide{width:min(94vw,640px)}
   .slides section{display:grid;grid-template-columns:52% 1fr;grid-template-rows:auto 1fr}.slides img,.slides .pic{grid-row:1/3;border-bottom:0;border-right:2.5px solid var(--ink);height:100%;min-height:180px;object-fit:cover;aspect-ratio:auto}
