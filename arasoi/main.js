@@ -144,7 +144,9 @@ function render() {
   $('round').textContent = `${S.turn}手目`;
   const key = `${game.view}/${S.players.length}`;
   if ($('rivals').dataset.key !== key) { buildBoard(S, me); $('rivals').dataset.key = key; }
-  for (const p of S.players) townFor(p.seat).update(p.alive ? p.town : null);
+  // 守備の正確な枚数でポーズを変えるのは、自分のキャラだけ。相手は、町と同じ3段階のまま
+  const myDefense = S.hand.filter(c => isKind(c, 'defense')).length;
+  for (const p of S.players) townFor(p.seat).update(p.alive ? p.town : null, p === me ? myDefense : undefined);
   for (const el of $('rivals').children) {
     const p = S.players[el.dataset.seat];
     el.className = `rival${live(p) ? ' now' : ''}${p.alive ? '' : ' out'}`;
@@ -361,7 +363,7 @@ async function confirm(label) {
 const TIPS = {
   gold: '一番お金を集めた国の勝ち！ まずは「お金」を引こう。0枚になると脱落',
   strike: '攻撃カードがある！ タップすると、ねらう国をえらべる。山札を引いてもいい',
-  target: 'ねらう国をタップ。見張りが昼寝している国は、守りがうすい',
+  target: 'ねらう国をタップ。ミサイルがなく、おびえている国は、守りがうすい',
   defense: 'お金カードを1枚払うと「守備」を引ける。持っておくと、攻撃されたときに守れる',
   attack: '「攻撃」の山札も引ける。攻撃カードのほかに、イベントも入っている',
   defend: '攻撃された！ 守備カードをえらんで守ろう。足りない数だけ、お金カードを渡す',
@@ -708,7 +710,7 @@ document.querySelector('.rulesBody').innerHTML = `
   <h3>はじめの手札</h3><ul><li>守備1を1枚と、お金を2枚（ノーマル）。お金はタイトルで3枚（リッチ）も選べる（ネット対戦は2枚）。リッチのほうが、早く脱落しにくい</li><li>2人で遊ぶときだけ、始める前にお金カードをランダムで5枚抜く。何が抜けたかは分からない</li></ul>
   <h3>自分の番にすること（どれか1つ）</h3><ul><li>攻撃カードを引く。イベントが出たらその場で起きる。無効にした国があっても、分かるのは本人だけ</li><li>お金カードを引く</li>
   <li>お金カードを1枚払って、守備カードを引く。払ったお金は山札に戻る。最後の1枚は払えない</li><li>攻撃カードを1枚使って、だれかを攻撃する</li></ul>
-  <section class="look"><h3>町の見かた</h3><ul><li>分かるのは、合計の枚数と町の様子だけ</li><li>守備が0〜1枚の国は、見張りが昼寝している。1枚持っているかどうかは分からない</li></ul>
+  <section class="look"><h3>町の見かた</h3><ul><li>分かるのは、合計の枚数と町の様子だけ</li><li>守備が0〜1枚の国には、ミサイルがない。1枚持っているかどうかは分からない</li><li>国の人の服と体形はお金、ポーズは守備、表情は攻撃で変わる。攻撃が6枚以上なら軍服になる</li><li>ポーズが守備の枚数どおり（0枚、1〜2枚、3〜4枚、5枚以上）に変わるのは、自分の国だけ。ほかの国は町と同じ3段階</li></ul>
   <div class="towns">${[
     [{ money: 0, defense: 0, soldiers: 0 }, 'お金 1〜2枚'], [{ money: 1, defense: 0, soldiers: 0 }, 'お金 3〜5枚'], [{ money: 2, defense: 0, soldiers: 0 }, 'お金 6枚以上'],
     [{ money: 1, defense: 1, soldiers: 0 }, '守備 2〜3枚'], [{ money: 1, defense: 2, soldiers: 0 }, '守備 4枚以上'], [{ money: 1, defense: 0, soldiers: 3 }, '攻撃 1枚ごとに兵隊1人'],
